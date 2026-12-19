@@ -1,0 +1,12 @@
+{
+  "name": "design-system-keeper-marketplace",
+  "owner": { "name": "design-system-keeper" },
+  "metadata": { "description": "Design system keeper plugin." },
+  "plugins": [
+    {
+      "name": "design-system-keeper",
+      "source": "./",
+      "description": "Build and keep a clean design system in your own stack."
+    }
+  ]
+}

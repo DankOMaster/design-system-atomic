@@ -1,0 +1,55 @@
+---
+name: design-system-keeper
+description: Create, audit, extend or hand off a web project's design system so 100% of screens use it, in the project's own stack. Triggers: "design system", "DS", "tokens", "audit the DS", "add to the DS", "exception", "hand off to devs", "DESIGN.md", "hardcoded colors".
+---
+
+# Design system: everything built with it, nothing on the side
+
+Analogy: a box of Lego. Every screen is built from the pieces in the box. Missing piece = add it to the box (with its instructions), never carve a custom piece in a corner.
+
+## Golden rules
+1. **100% DS**: every screen uses only DS tokens and components. Zero hardcoded values, zero one-off classes, zero `style=` (except computed values: bar width, position).
+2. **Missing = DS first**: a need the DS lacks goes into the DS (rule + docs + at least 2 planned uses), then gets used. Never created for a single screen.
+3. **Otherwise, a written exception**: Exceptions page (what, where, why, how to fold it in later). Target: 0. An unwritten exception is a defect.
+4. **Single source**: each value is defined in ONE place. Two files defining the same token = defect, even if the cascade "works".
+5. **The DS speaks the devs' language**: tokens and components in their stack (e.g. Tailwind `@theme` + shadcn components with variants). Translation is where exceptions are born.
+6. **Checked by a machine**: `scripts/audit.mjs` (+ the project's linter). A rule only reviewed by eye ends up bypassed.
+
+## Pick the job
+| Request | Do |
+|---|---|
+| Create a DS | audit what exists, then `references/tokens.md` and `references/components.md` |
+| Audit, "is it clean?" | audit script (below) + rules vs code contradictions; report (see Report) |
+| Add to the DS, new screen | `references/governance.md` |
+| Hand off to devs | `references/handoff.md` |
+
+Script: `node <this folder>/scripts/audit.mjs --tokens <token files> --ds <DS CSS files> --app <screen folders>` (`--md`: markdown report; `--icons 16,20`: allowed icon sizes).
+
+## Before anything
+- Read the project's design rules and current plan (project notes: `CLAUDE.md`, `DESIGN.md`, design docs, plan files).
+- A decision the user validated is never undone silently; contradiction = flag it, the user decides.
+- Read the devs' stack (`package.json`, project notes): it decides the delivered format.
+- Never change the stack: work with what is there.
+- Unvalidated proposal: shown as an option, never applied.
+
+## Audit: what to look for
+- Hardcoded values (px, colors, font weights, line heights) outside token files.
+- Token defined more than once (different files or selectors, different values).
+- Open scales: sizes, radii, shadows, breakpoints (aim for 3), z-index.
+- One-off classes and `style=` in screens; a 2nd component library on top of the DS.
+- Tailwind arbitrary values (`w-[13px]`), `!important`, icon sizes off the scale.
+- Written rules the code contradicts, and the reverse.
+- Inconsistent names (`--text-3` next to `--ui-fill`, "legacy" aliases).
+- Components missing states (hover, focus, disabled, loading, empty, error) or accessibility (visible focus, 4.5:1 contrast, keyboard).
+- Catch-all buckets ("Patterns", "Misc") that grow by one case per screen.
+
+## Report
+- First what is done well, in 3 lines: don't break what works.
+- Table: defect, evidence (`file:line` or count), severity, fix.
+- Severity: **blocking** (a dev will build something other than the design), **debt** (works but will drift), **minor**.
+- A project's defects go to its task notes; fixed only with a plan the user approved.
+
+## Done when (DS "complete")
+- Audit: 0 hardcoded values outside tokens, 0 duplicate tokens, 0 one-off classes not listed in Exceptions.
+- Each component has its spec (`references/components.md`).
+- Dev test: a fresh subagent with only the DS rebuilds an existing screen without questions or new classes.
