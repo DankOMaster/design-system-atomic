@@ -31,7 +31,14 @@ Script: `node <this folder>/scripts/audit.mjs`, run from the project root.
 - `<style>` blocks of `.vue`, `.svelte`, `.astro` files are read as screen CSS. A class defined in several of them is a copied component: it belongs in the DS. Scoped blocks with the same name but unrelated rules are not copies. DS components written as `.vue` / `.svelte` files count as DS CSS.
 - Named themes (`[data-theme="blue"]`, `.theme-blue`) are not duplicates of the base tokens.
 - Tailwind is detected (`package.json`): its utilities and variants are not reported, only hardcoded values (`w-[13px]`, `bg-[#fff]`, `bg-blue-500`) and classes off a closed scale (`text-lg` once `--text-*: initial`).
-- No source, only the live site (Webflow, Framer, a client's site before a redesign): save a few pages as `.html` with the CSS they link, then `--built --app pages css` (or `"built": true` in `ds.config.json`). Rules shipped in every page count once; the headline is the share of design values written through a token. DS vs screen checks need the source: shown n/a. Builders (Framer, Cargo, Readymag, Squarespace) size every frame in px and write inline styles: report it as how the tool works, not as the team's fault. The builder's engine CSS (Readymag `viewer.css`) or a platform app's CSS (Shopify checkout, reviews) is not the team's: name it in the report, or `--ignore` it to see the team's own share. Pages fetched without JS miss what scripts render: say so.
+- No source, only the live site (Webflow, Framer, a client's site before a redesign): save a few pages as `.html` with the CSS they link, then `--built --app pages css` (or `"built": true` in `ds.config.json`).
+  - Rules shipped in every page count once; the headline is the share of design values written through a token. DS vs screen checks need the source: shown n/a.
+  - Builders (Framer, Cargo, Readymag, Squarespace) size every frame in px and write inline styles: report it as how the tool works, not as the team's fault.
+  - The builder's engine CSS (Readymag `viewer.css`) or a platform app's CSS (Shopify checkout, reviews) is not the team's: name it, or `--ignore` it to see the team's own share.
+  - Fetch pages without JS first: that is what the team ships. Render them in a headless browser only when the HTML is nearly empty (SPA, Readymag) or links are drawn by JS.
+  - Rendered: save `outerHTML` after load, keep the CSS files fetched without JS. Never dump the CSSOM next to `<style>` tags: same rules rewritten by the browser, reported as false copies.
+  - A rendered page adds runtime noise, not the team's: animation states in `style=` (`opacity: 0; transform: scale(0)`), CSS injected by JS libraries (toasts, menus: `--swipe-amount-*`, `--trigger-width`), the builder's editor bar (`__framer-editorbar`).
+  - Tokens set only on click (theme switch) stay "to review".
 - Options: `--md` markdown report; `--icons 16,20` allowed icon sizes; `--strict` exit 1 on blocking defects (default: report only, exit 0).
 - Write `ds.config.json` once paths are known, so every later audit uses the same ones.
 
