@@ -14,6 +14,8 @@
 // --ignore : files or folders left out of the audit (DS docs, inspiration or mockup pages, generated files).
 // --icons  : allowed icon sizes in px (default 16,20).
 // --strict : exit 1 when a blocking defect is found. Default: report only, exit 0.
+// --built  : a deployed site, no source (pages saved as .html + their CSS). Rules repeated in every page
+//            are read once, tokens are wherever :root defines them, DS vs screen checks are left out.
 // Code samples in docs (<Code>{`...`}, <pre>, code={`...`} over several lines) are ignored.
 // No dependencies. Read only.
 import fs from "node:fs";
@@ -21,12 +23,13 @@ import path from "node:path";
 
 // --- Arguments and config.
 const cli = { tokens: [], ds: [], app: [], ignore: [], themes: [] };
-const args = { tokens: [], ds: [], app: [], ignore: [], themes: [], md: false, max: 15, icons: [16, 20], strict: false, tailwind: undefined, config: null };
+const args = { tokens: [], ds: [], app: [], ignore: [], themes: [], md: false, max: 15, icons: [16, 20], strict: false, tailwind: undefined, config: null, built: false };
 {
   let k = null;
   for (const a of process.argv.slice(2)) {
     if (a === "--md") { args.md = true; k = null; }
     else if (a === "--strict") { args.strict = true; k = null; }
+    else if (a === "--built") { args.built = true; k = null; }
     else if (a === "--tailwind") { args.tailwind = true; k = null; }
     else if (a === "--no-tailwind") { args.tailwind = false; k = null; }
     else if (a === "--max" || a === "--icons" || a === "--config") k = a.slice(2);
@@ -47,6 +50,7 @@ if (cfgPath) {
   for (const k of ["tokens", "ds", "app", "ignore", "themes"]) if (Array.isArray(cfg[k])) args[k] = cfg[k].map((p) => path.resolve(base, p));
   if (Array.isArray(cfg.icons)) args.icons = cfg.icons.map(Number);
   if (typeof cfg.tailwind === "boolean" && args.tailwind === undefined) args.tailwind = cfg.tailwind;
+  if (cfg.built === true) args.built = true;
   source = path.relative(process.cwd(), cfgPath) || cfgPath;
 }
 if (!cfgPath && fs.existsSync("components.json")) {
@@ -142,8 +146,8 @@ function parseCss(text) {
       else if (m && (stack.length || m[1].startsWith("$"))) decls.push({ prop: m[1], value: m[2].trim(), sel: stack.filter((s) => !s.startsWith("@")).at(-1) || "", at: stack.filter((s) => s.startsWith("@")).at(-1) || "", line: bufLine });
       if (ch === "}") stack.pop();
       buf = ""; bufLine = line;
-    } else {
-      if (!buf.trim() && ch.trim()) bufLine = line;
+    } else if (buf || ch.trim()) { // leading blanks skipped: a 700 KB HTML page blanked around its <style> stays linear
+      if (!buf) bufLine = line;
       buf += ch;
     }
     if (ch === "\n") line++;
@@ -173,6 +177,16 @@ const dsScoped = new Set();
 for (const f of dsFiles.filter((x) => SFC.test(x))) { const s = sfcStyle(fs.readFileSync(f, "utf8")); if (s) { parsed[f] = parseCss(s); dsCss.push(f); if (isScoped(f)) dsScoped.add(f); } }
 // Scoped styles (Vue scoped, Svelte, Astro): .title in two components is two local names, not a copy.
 const scoped = new Set(sfcStyled.filter(isScoped));
+// Built site: the same rules are shipped in every page (inlined <style>, a component CSS also inlined).
+// Each rule is counted once, in the first file holding it; copies still compare the full versions.
+if (args.built) {
+  const seen = new Set();
+  for (const f of Object.keys(parsed).sort((a, b) => STYLE.test(b) - STYLE.test(a) || a.localeCompare(b))) {
+    const p = parsed[f];
+    p.declsAll = p.decls;
+    p.decls = p.decls.filter((d) => { const k = `${d.at}|${d.sel}|${d.prop}|${d.value}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  }
+}
 
 // --- Raw values (outside token files and token definitions).
 const stripVars = (v) => { let s = v, p; do { p = s; s = s.replace(/var\(--[\w-]+(,[^()]*)?\)/g, "T"); } while (s !== p); return s; };
@@ -191,8 +205,14 @@ function rawKinds(prop, value) {
 const raw = []; // {file,line,prop,kind}
 const tokenDefs = new Map(); // name -> [{file,sel,value,line}]
 const breakpoints = new Map(); // value -> count
+const mediaWidths = []; // {kind: min|max, px}
 const important = [];
-const isRootDef = (d) => d.scss || /:root|^html|^body|\[data-/.test(d.sel) || (d.sel === "" && /^@theme\b/.test(d.at));
+// Share of design values written through a token (built sites: the one figure that sums up DS use).
+const DESIGN_PROP = /^(color|background(-color)?|border(-[\w-]+)?-color|fill|stroke|font-size|font-weight|line-height|letter-spacing|(margin|padding)(-[\w-]+)?|gap|row-gap|column-gap|border(-[\w-]+)?-radius|box-shadow|z-index)$/;
+let viaToken = 0, rawOnly = 0;
+// [data-x] counts only as a theme switch ([data-theme=dark], [data-bs-theme], [data-mode]), not a component
+// selector ([data-component=button]) nor Vue's scoped [data-v-1a2b].
+const isRootDef = (d) => d.scss || /:root|^html|^body|\[data-[\w-]*(theme|mode|scheme)/.test(d.sel) || (d.sel === "" && /^@theme\b/.test(d.at));
 for (const [file, p] of Object.entries(parsed)) {
   for (const d of p.decls) {
     if (/^(--|\$)/.test(d.prop)) {
@@ -201,13 +221,21 @@ for (const [file, p] of Object.entries(parsed)) {
       continue;
     }
     if (tokenSet.has(file)) continue; // token files (and a library's built CSS given as tokens) are not audited
+    if (/^@font-face/.test(d.at)) continue; // describes a font file (weight 700 = the bold file), not a design value
     if (/!important/.test(d.value)) important.push({ file, line: d.line });
-    for (const k of rawKinds(d.prop, d.value)) raw.push({ file, line: d.line, prop: d.prop, kind: k });
+    const kinds = rawKinds(d.prop, d.value);
+    for (const k of kinds) raw.push({ file, line: d.line, sel: d.sel, prop: d.prop, kind: k });
+    if (DESIGN_PROP.test(d.prop)) { if (/var\(--/.test(d.value)) viaToken++; else if (kinds.length) rawOnly++; }
   }
   for (const m of p.medias.filter((x) => x.name)) breakpoints.set(m.name, (breakpoints.get(m.name) || 0) + 1);
-  for (const m of p.medias) for (const b of m.q.matchAll(/(min|max)-width:\s*([\d.]+(px|rem|em))/g)) {
-    // min-width 861px and max-width 860px = one breakpoint (860).
-    const px = parseFloat(b[2]) * (/px/.test(b[3]) ? 1 : 16), key = String(b[1] === "min" && px % 10 === 1 ? px - 1 : px);
+  for (const m of p.medias) for (const b of m.q.matchAll(/(min|max)-width:\s*([\d.]+(px|rem|em))/g)) mediaWidths.push({ kind: b[1], px: parseFloat(b[2]) * (/px/.test(b[3]) ? 1 : 16) });
+}
+// One breakpoint written two ways: max 860 / min 861, max 767 / min 768 (Webflow), max 809.98 / min 810 (Framer): shown as the max (860, 767, 809).
+{
+  const maxKey = (px) => Math.floor(px); // 809.98 -> 809
+  const maxes = new Set(mediaWidths.filter((w) => w.kind === "max").map((w) => maxKey(w.px)));
+  for (const w of mediaWidths) {
+    const key = String(w.kind === "max" ? maxKey(w.px) : maxes.has(w.px - 1) || w.px % 10 === 1 ? w.px - 1 : w.px);
     breakpoints.set(key, (breakpoints.get(key) || 0) + 1);
   }
 }
@@ -249,7 +277,7 @@ const dsClasses = classesIn([...args.tokens, ...dsCss].filter((f) => parsed[f]))
 const appClasses = classesIn([...appCss, ...sfcStyled]);
 // Same class defined in several screen files (copy-pasted piece: a component living outside the DS),
 // and DS components restyled by a screen (the DS says one thing, the screen another).
-const ruleOf = (f, c) => (parsed[f]?.decls || []).filter((d) => d.sel === "." + c).map((d) => `${d.at}|${d.prop}:${d.value.replace(/\s+/g, " ")}`).sort().join(";");
+const ruleOf = (f, c) => (parsed[f]?.declsAll || parsed[f]?.decls || []).filter((d) => d.sel === "." + c).map((d) => `${d.at}|${d.prop}:${d.value.replace(/\s+/g, " ")}`).sort().join(";");
 const similar = (a, b) => { const A = new Set(a.split(";")), B = new Set(b.split(";")); const inter = [...A].filter((x) => B.has(x)).length; return inter / Math.max(A.size, B.size, 1) >= 0.5; };
 // A file "defines" .x when a selector is .x alone (.x, .x:hover, .x.is-open); .card .x is a contextual tweak.
 const ownClasses = (f) => new Set((parsed[f]?.selectors || []).flatMap((s) => s.sel.split(",").map((p) => (p.trim().match(/^\.(-?[_a-zA-Z](?:[\w-]|\\.)*)[^\s>+~]*$/) || [])[1]).filter(Boolean).map(unesc)));
@@ -262,12 +290,14 @@ const definedVars = new Set([...[...scssText.matchAll(/(?:^|[\s(,{;])(--[\w-]+)\
 const undefinedVars = new Map();
 if (!args.tailwind) for (const v of [...Object.values(parsed).flatMap((p) => p.decls.map((d) => d.value)), codeText].flatMap((t) => [...t.matchAll(/var\((--[\w-]+)\s*(,?)/g)])) if (!definedVars.has(v[1]) && !v[2] && !v[1].endsWith("-")) undefinedVars.set(v[1], (undefinedVars.get(v[1]) || 0) + 1);
 const undefinedList = [...undefinedVars.entries()].sort((a, b) => b[1] - a[1]);
-const copied = [...definedIn.entries()].filter(([c, fs_]) => fs_.length > 1 && !dsClasses.has(c))
+const copiedAll = [...definedIn.entries()].filter(([c, fs_]) => fs_.length > 1 && !dsClasses.has(c))
   .map(([c, files]) => ({ c, files, variants: new Set(files.map((f) => ruleOf(f, c))).size }))
   .map((x) => ({ ...x, differ: x.variants > 1 }))
   // Scoped files or SCSS partials only: keep the class if two versions share at least half their rules (a real copy that drifted).
   .filter((x) => !x.files.every((f) => scoped.has(f) || /(^|\/)_[^/]+\.scss$/.test(f)) || x.files.some((f, i) => x.files.slice(i + 1).some((g) => similar(ruleOf(f, x.c), ruleOf(g, x.c)))))
   .sort((a, b) => b.differ - a.differ || b.files.length - a.files.length);
+// Built site: every page ships its own copy of the CSS; only a class styled differently from page to page counts.
+const copied = args.built ? copiedAll.filter((x) => x.differ) : copiedAll;
 // DS classes styled by a screen: the selector's subject (last part) is a DS class, alone (.btn) or in context (.form .btn).
 const subjectClasses = (f) => new Set((parsed[f]?.selectors || []).flatMap((s) => s.sel.split(",").map((p) => { const last = p.trim().split(/[\s>+~]+/).at(-1) || ""; return (last.match(/^\.(-?[_a-zA-Z](?:[\w-]|\\.)*)/) || [])[1]; }).filter(Boolean).map(unesc)));
 const styledBy = new Map();
@@ -441,7 +471,9 @@ for (const file of appCode) {
       used.get(c).push(at);
     }
     const noStrings = l.replace(/"(?:[^"\\]|\\.)*"/g, '""');
-    if (/\bstyle=\{\{|\bstyle="/.test(noStrings)) { // style= quoted inside a doc text: ignored
+    if (/\.html$/.test(file) && /\bstyle="/.test(noStrings)) { // built or minified pages: many elements on one line
+      for (const m of l.matchAll(/\bstyle="([^"]*)"/g)) if (m[1].trim()) inlineStyles.push({ at, bad: /(font|color|background|margin|padding|gap|border|radius|shadow)/i.test(m[1].replace(/--[\w-]+\s*:[^;]*;?/g, "")), body: m[1].trim().slice(0, 90) });
+    } else if (/\bstyle=\{\{|\bstyle="/.test(noStrings)) { // style= quoted inside a doc text: ignored
       const body = styleAt.get(i)?.body.replace(/\s+/g, " ").replace(/^\{|\}$/g, "") || (l.match(/style=\{\{(.*?)\}\}/) || l.match(/style="([^"]*)"/) || [, l])[1];
       const bad = /(font|color|background|margin|padding|gap|border|radius|shadow)/i.test(body.replace(/"--[\w-]+"\s*:/g, ""));
       inlineStyles.push({ at, bad, body: body.trim().slice(0, 90) });
@@ -503,7 +535,9 @@ const blocking = rawReal.length + dupTokens.length + arbitraryRaw.length + codeC
 const top = (arr, n = args.max) => arr.slice(0, n);
 const byFile = (arr) => { const m = new Map(); for (const r of arr) m.set(rel(r.file), (m.get(rel(r.file)) || 0) + 1); return [...m.entries()].sort((a, b) => b[1] - a[1]); };
 const sev = (n, s) => (n ? s : "ok");
+const coverage = viaToken + rawOnly ? Math.round((100 * viaToken) / (viaToken + rawOnly)) + "%" : "n/a";
 const rows = [
+  ...(args.built ? [["Design values written through a token (color, size, spacing, radius...)", coverage, ""]] : []),
   ["Hardcoded values outside tokens (DS + app)", rawReal.length, sev(rawReal.length, "blocking")],
   ["  of which colors", rawReal.filter((r) => /#|\(\)/.test(r.kind)).length, ""],
   ["1px borders (tolerated, move to a token)", hairline.length, "minor"],
@@ -511,11 +545,11 @@ const rows = [
   ["Themes missing base tokens (broken if the theme replaces the base)", args.themes.length ? themeGaps.length : "n/a", themeGaps.length ? "review" : "ok"],
   ["Tokens defined outside token files", args.tokens.length ? outsideTokens.length : "n/a", outsideTokens.length ? "debt" : "ok"],
   ["Distinct breakpoints (aim for 3 or fewer)", breakpoints.size, breakpoints.size > 4 ? "debt" : "ok"],
-  ["One-off classes used (app CSS)", maison.length, sev(maison.length, "debt")],
-  ["Classes used but found in neither DS nor app", unknown.length, sev(unknown.length, "review")],
+  ["One-off classes used (app CSS)", args.built ? "n/a" : maison.length, args.built ? "ok" : sev(maison.length, "debt")],
+  ["Classes used but found in neither DS nor app", args.built ? "n/a" : unknown.length, args.built ? "ok" : sev(unknown.length, "review")],
   ["Tokens used but defined in no given file (theme in a package? add its CSS to tokens)", args.tailwind ? "n/a" : undefinedList.length, sev(undefinedList.length, "review")],
-  ["Classes copied in several screen files (move to the DS)", copied.length, sev(copied.length, "debt")],
-  ["  of which copies that already differ", copied.filter((x) => x.differ).length, sev(copied.filter((x) => x.differ).length, "debt")],
+  ["Classes copied in several screen files (move to the DS)", args.built ? "n/a" : copied.length, args.built ? "ok" : sev(copied.length, "debt")],
+  [args.built ? "Same class styled differently on two pages" : "  of which copies that already differ", copied.filter((x) => x.differ).length, sev(copied.filter((x) => x.differ).length, "debt")],
   ["DS components restyled by screens (.page .btn: add a variant)", dsOverridden.length, sev(dsOverridden.length, "debt")],
   ["style= in code", inlineStyles.length, ""],
   ["  of which visual (font, color, margin...)", inlineStyles.filter((s) => s.bad).length, inlineStyles.some((s) => s.bad) ? "debt" : "ok"],
@@ -543,7 +577,7 @@ const table = (rs) => {
   else for (const r of rs) out.push(`  ${String(r[1]).padStart(5)}  ${r[0]}${r[2] ? "  [" + r[2] + "]" : ""}`);
 };
 out.push(args.md ? "# Design system audit" : "DESIGN SYSTEM AUDIT");
-out.push(`Files: ${args.tokens.length} tokens, ${dsFiles.length} DS, ${appCss.length} app CSS, ${appCode.length} code${args.ignore.length ? `, ${args.ignore.length} ignored path(s)` : ""}. Paths from: ${source}. Tailwind: ${args.tailwind ? "yes" : "no"}.`);
+out.push(`Files: ${args.tokens.length} tokens, ${dsFiles.length} DS, ${appCss.length} app CSS, ${appCode.length} code${args.ignore.length ? `, ${args.ignore.length} ignored path(s)` : ""}. Paths from: ${source}. Tailwind: ${args.tailwind ? "yes" : "no"}.${args.built ? " Built site (--built): rules shipped in several pages counted once." : ""}`);
 h("Summary");
 table(rows);
 h("Stack-aware checks");
@@ -558,16 +592,16 @@ if (rawReal.length) {
   li("dimensions (width/height/max/min): " + top(scale(/width|height/), 20).map(([k, n]) => `${k}:${n}`).join(" "));
   li("colors: " + scale(/color|background|fill|stroke|shadow|border|outline/).filter(([k]) => /#|\(\)/.test(k)).map(([k, n]) => `${k}:${n}`).join(" "));
   li("other: " + scale(/weight|line-height|letter|z-index|transition|animation/).map(([k, n]) => `${k}:${n}`).join(" "));
-  h(`Examples (first ${Math.min(args.max, rawReal.length)})`); for (const r of top(rawReal)) li(`${rel(r.file)}:${r.line}  ${r.prop}  ${r.kind}`);
+  h(`Examples (first ${Math.min(args.max, rawReal.length)})`); for (const r of top(rawReal)) li(`${rel(r.file)}:${r.line}  ${args.built ? r.sel.slice(0, 60) + "  " : ""}${r.prop}  ${r.kind}`);
 }
 if (breakpoints.size) { h("Breakpoints (px, min N+1 counted with N; names = SCSS mixins)"); li([...breakpoints.entries()].sort((a, b) => (isNaN(a[0]) - isNaN(b[0])) || a[0] - b[0] || String(a[0]).localeCompare(b[0])).map(([k, n]) => `${k} x${n}`).join(" · ")); }
 if (themeGaps.length) { h("Themes missing base tokens"); for (const t of themeGaps) li(`${rel(t.file)}: ${t.missing.length} missing (${t.missing.slice(0, 12).join(" ")}${t.missing.length > 12 ? " ..." : ""})`); }
 if (args.tokens.length && outsideTokens.length) { h("Tokens defined outside token files"); for (const t of top(outsideTokens, 40)) li(`${t.name}: ${t.files.map(rel).join(", ")}`); }
-if (maison.length) { h("One-off classes"); for (const [c, at] of top(maison, 40)) li(`.${c} x${at.length} (${at[0]})`); }
+if (maison.length && !args.built) { h("One-off classes"); for (const [c, at] of top(maison, 40)) li(`.${c} x${at.length} (${at[0]})`); }
 if (undefinedList.length) { h("Tokens used but defined in no given file"); li(undefinedList.slice(0, 40).map(([v, n]) => `${v} x${n}`).join(" · ")); }
-if (copied.length) { h("Classes copied in several screen files"); for (const x of top(copied, 40)) li(`.${x.c} in ${x.files.length} files${x.differ ? `, ${x.variants} DIFFERENT versions` : ", same rules"} (${x.files.slice(0, 3).map(rel).join(", ")}${x.files.length > 3 ? ", ..." : ""})`); }
+if (copied.length) { h(args.built ? "Same class styled differently on two pages" : "Classes copied in several screen files"); for (const x of top(copied, 40)) li(`.${x.c} in ${x.files.length} files${x.differ ? `, ${x.variants} DIFFERENT versions` : ", same rules"} (${x.files.slice(0, 3).map(rel).join(", ")}${x.files.length > 3 ? ", ..." : ""})`); }
 if (dsOverridden.length) { h("DS components restyled by screens"); for (const x of top(dsOverridden, 40)) li(`.${x.c} (${x.files.slice(0, 3).map(rel).join(", ")}${x.files.length > 3 ? ", ..." : ""})`); }
-if (unknown.length) { h(args.tailwind ? "Unknown classes (typo, or CSS not given)" : "Unknown classes (Tailwind, typo, or CSS not given)"); for (const [c, at] of top(unknown, 40)) li(`${c} x${at.length} (${at[0]})`); }
+if (unknown.length && !args.built) { h(args.tailwind ? "Unknown classes (typo, or CSS not given)" : "Unknown classes (Tailwind, typo, or CSS not given)"); for (const [c, at] of top(unknown, 40)) li(`${c} x${at.length} (${at[0]})`); }
 if (inlineStyles.length) { h("style= in code"); for (const s of top(inlineStyles.sort((a, b) => b.bad - a.bad), 30)) li(`${s.bad ? "DEFECT " : ""}${s.at}  ${s.body}`); }
 if (icons.size) { h("Icon sizes (size=)"); for (const [n, at] of [...icons.entries()].sort((a, b) => b[1].length - a[1].length)) li(`${args.icons.includes(n) ? "" : "OFF SCALE "}${n} px x${at.length} (${at[0]})`); }
 if (arbitrary.length) { h("Tailwind arbitrary values"); for (const a of top([...arbitraryRaw, ...arbitrary.filter((x) => !x.raw)])) li(`${a.raw ? "HARDCODED " : ""}${a.c}  ${a.at}`); }
