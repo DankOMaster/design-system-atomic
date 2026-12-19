@@ -32,8 +32,4 @@ Read before writing any token or component: the stack decides the format. Never 
 - Plain CSS chosen: copy `starter/tokens.css`, import it once at the app root.
 
 ## Then
-- Write `ds.config.json` at the root (token file, DS folder, app folders, icon sizes) and run the audit once: it is the starting count.
-- Several token files with the same names (`theme-green.css`, `theme-dark.css` loaded instead of or after the base) = alternate themes: put them in `themes`, not `tokens`.
-- `.mdx` and `.md` pages (docs sites, VitePress) are read like components; their ``` blocks and inline `code` (shown to readers) are skipped. A file listed under "Files holding many colors" is usually palette data or a demo: ask, then `ignore` it.
-- "Tokens used but defined in no given file": often a theme shipped in a package (VitePress `@vue/theme`, a UI kit). A name renamed by a major version (`--bs-body-color` → `--fg-body`) shows up here too. Add its CSS to `tokens` if it is in the repo; otherwise note it as outside the DS. A name used nowhere else and set nowhere is dead CSS or a bug.
-- Pages that are not screens (DS docs, inspiration or mockups copied from other sites) go in `ignore`, after asking the user: they hold hundreds of raw values on purpose and drown the real count.
+- Write `ds.config.json` at the root (token file, DS folder, app folders, theme files, pages to ignore, icon sizes) and run the audit once: it is the starting count. What goes in each key: `audit.md`.
