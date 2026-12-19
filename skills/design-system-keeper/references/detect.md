@@ -33,4 +33,5 @@ Read before writing any token or component: the stack decides the format. Never 
 
 ## Then
 - Write `ds.config.json` at the root (token file, DS folder, app folders, icon sizes) and run the audit once: it is the starting count.
+- Several token files with the same names (`theme-green.css`, `theme-dark.css` loaded instead of or after the base) = alternate themes: put them in `themes`, not `tokens`.
 - Pages that are not screens (DS docs, inspiration or mockups copied from other sites) go in `ignore`, after asking the user: they hold hundreds of raw values on purpose and drown the real count.
