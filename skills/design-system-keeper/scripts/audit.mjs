@@ -175,6 +175,9 @@ for (const f of sfcFiles) { const s = sfcStyle(fs.readFileSync(f, "utf8")); if (
 const isScoped = (f) => /\.(svelte|astro)$/.test(f) || /<style\b[^>]*\bscoped\b/.test(fs.readFileSync(f, "utf8"));
 const dsScoped = new Set();
 for (const f of dsFiles.filter((x) => SFC.test(x))) { const s = sfcStyle(fs.readFileSync(f, "utf8")); if (s) { parsed[f] = parseCss(s); dsCss.push(f); if (isScoped(f)) dsScoped.add(f); } }
+// Built site: a page builder's editor overlay (Framer editor bar, shown on rendered pages) is the tool's, not the site's.
+const TOOL_SEL = /__framer-editorbar|__framer-badge/;
+if (args.built) for (const p of Object.values(parsed)) { p.decls = p.decls.filter((d) => !TOOL_SEL.test(d.sel)); p.selectors = p.selectors.filter((s) => !TOOL_SEL.test(s.sel)); }
 // Scoped styles (Vue scoped, Svelte, Astro): .title in two components is two local names, not a copy.
 const scoped = new Set(sfcStyled.filter(isScoped));
 // Built site: the same rules are shipped in every page (inlined <style>, a component CSS also inlined).
@@ -295,10 +298,15 @@ const scssText = Object.keys(parsed).filter((f) => /\.scss$/.test(f)).map((f) =>
 const definedVars = new Set([...[...scssText.matchAll(/(?:^|[\s(,{;])(--[\w-]+)\s*:/gm)].map((m) => m[1]), ...Object.values(parsed).flatMap((p) => p.decls.filter((d) => d.prop.startsWith("--")).map((d) => d.prop)), ...[...codeText.matchAll(/["'`](--[\w-]+)["'`]|(?:^|[\s{;"'])(--[\w-]+)\s*:/gm)].map((m) => m[1] || m[2])]);
 const undefinedVars = new Map();
 // Set at runtime by a library (Tailwind internals, Radix, Swiper, Framer, Embla, Headless UI): not a missing token.
-const LIB_VAR = /^--(tw|radix|swiper|framer|embla|headlessui|reach|motion|vaul)-/;
+const LIB_VAR = args.built ? /^--(tw|radix|swiper|framer|embla|headlessui|reach|motion|vaul)-|^--(trigger-width|trigger-anchor-point|disclosure-panel-(height|width))$/ : /^--(tw|radix|swiper|framer|embla|headlessui|reach|motion|vaul)-/;
+// Built site: CSS a JS library injects for its own widgets (Sonner toasts, cmdk, Radix, Vaul, React Aria): its variables are set by the library.
+// A library's own animations (Sonner swipe-out, Vaul, Radix, cmdk) use its variables too.
+// Built pages: <style> blocks are already read as CSS above, not again as page text.
+const LIB_KEYFRAMES = /@keyframes\s+(swipe-out|sonner|vaul|radix|cmdk)/;
+const LIB_SEL = /\[data-(sonner|radix|headlessui|vaul|rac)|\[cmdk-|\.react-aria/;
 // Built site compiled with Tailwind: its CSS carries --tw-* internals. Class strings are then read as Tailwind utilities.
 const builtTw = args.built && !args.tailwind && Object.values(parsed).some((p) => p.decls.some((d) => d.prop.startsWith("--tw-")));
-if (!args.tailwind) for (const v of [...Object.values(parsed).flatMap((p) => p.decls.map((d) => d.value)), codeText].flatMap((t) => [...t.matchAll(/var\((--[\w-]+)\s*(,?)/g)])) if (!definedVars.has(v[1]) && !v[2] && !v[1].endsWith("-") && !LIB_VAR.test(v[1])) undefinedVars.set(v[1], (undefinedVars.get(v[1]) || 0) + 1);
+if (!args.tailwind) for (const v of [...Object.values(parsed).flatMap((p) => p.decls.filter((d) => !(args.built && (LIB_SEL.test(d.sel) || LIB_KEYFRAMES.test(d.at)))).map((d) => d.value)), args.built ? codeText.replace(/<style\b[\s\S]*?<\/style>/g, "") : codeText].flatMap((t) => [...t.matchAll(/var\((--[\w-]+)\s*(,?)/g)])) if (!definedVars.has(v[1]) && !v[2] && !v[1].endsWith("-") && !LIB_VAR.test(v[1])) undefinedVars.set(v[1], (undefinedVars.get(v[1]) || 0) + 1);
 const undefinedList = [...undefinedVars.entries()].sort((a, b) => b[1] - a[1]);
 // A library file (vendor bundle, Font Awesome, Swiper, a platform's checkout CSS) is not the team's copy: the team's file overrides it.
 const LIB_FILE = /vendor|swiper|slick|font-?awesome|(^|[-_.])all\.min\.css$|accelerated-checkout/i; // not every *.min.css: Webflow ships the site's own CSS minified
@@ -453,6 +461,11 @@ const styleRaw = (l) => { let x = l.replace(/^\s*\/\/.*$/, "").replace(/\$\{[^}]
 const visualStyle = (b) => /(font|color|background|margin|padding|gap|border|radius|shadow)/i.test(b
   .replace(/["']?--[\w-]+["']?\s*:[^;]*;?/g, "").replace(/color\s*:\s*transparent\s*;?/gi, "").replace(/background(-image)?\s*:\s*url\((["']|&quot;)?data:[^)]*\)\s*;?/gi, "")
   .replace(/background-(size|position|repeat)\s*:[^;]*;?/gi, "").replace(/padding-(top|bottom)\s*:\s*[\d.]+%\s*;?/gi, "").replace(/enable-background\s*:[^;]*;?/gi, ""));
+// Rendered built page: an animation library leaves its state in style= (opacity: 0; transform: scale(0); width: 0px). Not a design choice.
+const ANIM_PROP = /^(opacity|transform|transform-origin|translate|scale|rotate|filter|visibility|pointer-events|will-change|transition(-[\w-]+)?|width|height|margin(-[\w-]+)?|display)$/;
+// Visually hidden text (screen readers only): clip: rect(0 0 0 0) or clip-path: inset(50%) with a 1px box.
+const srOnly = (b) => /clip\s*:\s*rect\(\s*0(px)?[\s,]+0(px)?[\s,]+0(px)?[\s,]+0(px)?\s*\)|clip-path\s*:\s*inset\(\s*50%\s*\)/i.test(b) && /(width|height)\s*:\s*1px/i.test(b);
+const animState = (b) => /\b(opacity|transform)\s*:/.test(b) && b.split(";").map((d) => d.split(":")[0].trim().toLowerCase()).filter(Boolean).every((p) => ANIM_PROP.test(p));
 // Library state classes (Mui-selected, MuiButton-root, chakra-*, mantine-*, ant-*) come from the component library.
 const LIB_CLASS = /^(Mui[A-Z-]|chakra-|mantine-|ant-)/;
 const used = new Map(); // class -> [file:line]
@@ -489,7 +502,7 @@ for (const file of appCode) {
     }
     const noStrings = l.replace(/"(?:[^"\\]|\\.)*"/g, '""');
     if (/\.html$/.test(file) && /\bstyle="/.test(noStrings)) { // built or minified pages: many elements on one line
-      for (const m of l.matchAll(/\bstyle="([^"]*)"/g)) if (m[1].trim()) inlineStyles.push({ at, bad: visualStyle(m[1]), body: m[1].trim().slice(0, 90) });
+      for (const m of l.matchAll(/\bstyle="([^"]*)"/g)) if (m[1].trim()) inlineStyles.push({ at, bad: !(args.built && (animState(m[1]) || srOnly(m[1]))) && visualStyle(m[1]), body: m[1].trim().slice(0, 90) });
     } else if (/\bstyle=\{\{|\bstyle="/.test(noStrings)) { // style= quoted inside a doc text: ignored
       const body = styleAt.get(i)?.body.replace(/\s+/g, " ").replace(/^\{|\}$/g, "") || (l.match(/style=\{\{(.*?)\}\}/) || l.match(/style="([^"]*)"/) || [, l])[1];
       const bad = visualStyle(body);
@@ -596,7 +609,10 @@ const table = (rs) => {
   else for (const r of rs) out.push(`  ${String(r[1]).padStart(5)}  ${r[0]}${r[2] ? "  [" + r[2] + "]" : ""}`);
 };
 out.push(args.md ? "# Design system audit" : "DESIGN SYSTEM AUDIT");
-out.push(`Files: ${args.tokens.length} tokens, ${dsFiles.length} DS, ${appCss.length} app CSS, ${appCode.length} code${args.ignore.length ? `, ${args.ignore.length} ignored path(s)` : ""}. Paths from: ${source}. Tailwind: ${args.tailwind ? "yes" : builtTw ? "yes (seen in the built CSS)" : "no"}.${args.built ? " Built site (--built): rules shipped in several pages counted once." : ""}`);
+// Pages saved by fetch-pages.mjs say how they were fetched.
+const fetchModes = new Set(args.built ? appCode.filter((f) => /\.html$/.test(f)).map((f) => (fs.readFileSync(f, "utf8").slice(0, 3000).match(/<meta name="ds-fetch" content="(\w+)"/) || [])[1]).filter(Boolean) : []);
+const fetchNote = fetchModes.has("raw") ? " Pages saved as raw HTML (no JS): content drawn by scripts is missing; install Playwright and fetch again to see it." : fetchModes.has("rendered") ? " Pages rendered with JS (as visitors see them)." : "";
+out.push(`Files: ${args.tokens.length} tokens, ${dsFiles.length} DS, ${appCss.length} app CSS, ${appCode.length} code${args.ignore.length ? `, ${args.ignore.length} ignored path(s)` : ""}. Paths from: ${source}. Tailwind: ${args.tailwind ? "yes" : builtTw ? "yes (seen in the built CSS)" : "no"}.${args.built ? " Built site (--built): rules shipped in several pages counted once." + fetchNote : ""}`);
 h("Summary");
 table(rows);
 h("Stack-aware checks");
