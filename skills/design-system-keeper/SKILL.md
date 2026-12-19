@@ -28,7 +28,7 @@ Script: `node <this folder>/scripts/audit.mjs`, run from the project root.
 - Paths: `ds.config.json` at the root (`{"tokens": [...], "ds": [...], "app": [...], "themes": [...], "ignore": [...], "icons": [16, 20]}`; `app` may contain `ds`, DS files are read as DS), or `--tokens <files> --ds <files or folders> --app <folders> --themes <files> --ignore <files or folders>`; shadcn project with neither: read from `components.json`. A path that does not exist stops the script (exit 2).
 - `ignore`: pages that are not screens (DS docs, inspiration or mockup pages). Ask the user which ones before leaving them out.
 - `themes`: alternate theme files that redefine the same tokens on purpose (brand or color variants). Not counted as duplicates; the report lists base tokens a theme lacks (broken if the theme replaces the base instead of layering on it).
-- `<style>` blocks of `.vue`, `.svelte`, `.astro` files are read as screen CSS. A class defined in several of them is a copied component: it belongs in the DS.
+- `<style>` blocks of `.vue`, `.svelte`, `.astro` files are read as screen CSS. A class defined in several of them is a copied component: it belongs in the DS. Scoped blocks with the same name but unrelated rules are not copies. DS components written as `.vue` / `.svelte` files count as DS CSS.
 - Tailwind is detected (`package.json`): its utilities and variants are not reported, only hardcoded values (`w-[13px]`, `bg-[#fff]`, `bg-blue-500`) and classes off a closed scale (`text-lg` once `--text-*: initial`).
 - Options: `--md` markdown report; `--icons 16,20` allowed icon sizes; `--strict` exit 1 on blocking defects (default: report only, exit 0).
 - Write `ds.config.json` once paths are known, so every later audit uses the same ones.

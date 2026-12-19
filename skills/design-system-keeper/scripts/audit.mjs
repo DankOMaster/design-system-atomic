@@ -96,7 +96,7 @@ function walk(p, out = [], root = p) {
   else for (const f of fs.readdirSync(p)) walk(path.join(p, f), out, root);
   return out;
 }
-const CODE = /\.(tsx|jsx|ts|js|mdx|vue|svelte|astro|html)$/;
+const CODE = /\.(tsx|jsx|ts|js|mdx|md|vue|svelte|astro|html)$/;
 const SFC = /\.(vue|svelte|astro|html)$/; // files whose <style> blocks are screen CSS
 const themeSet = new Set(args.themes);
 args.tokens = [...new Set([...args.tokens, ...args.themes])]; // themes hold raw values too
@@ -154,6 +154,12 @@ const parsed = {};
 for (const f of [...args.tokens, ...dsCss, ...appCss]) if (fs.existsSync(f) && fs.statSync(f).isFile()) parsed[f] = parseCss(fs.readFileSync(f, "utf8"));
 const sfcStyled = [];
 for (const f of sfcFiles) { const s = sfcStyle(fs.readFileSync(f, "utf8")); if (s) { parsed[f] = parseCss(s); sfcStyled.push(f); } }
+// DS components written as .vue / .svelte / .astro: their <style> is DS CSS.
+const isScoped = (f) => /\.(svelte|astro)$/.test(f) || /<style\b[^>]*\bscoped\b/.test(fs.readFileSync(f, "utf8"));
+const dsScoped = new Set();
+for (const f of dsFiles.filter((x) => SFC.test(x))) { const s = sfcStyle(fs.readFileSync(f, "utf8")); if (s) { parsed[f] = parseCss(s); dsCss.push(f); if (isScoped(f)) dsScoped.add(f); } }
+// Scoped styles (Vue scoped, Svelte, Astro): .title in two components is two local names, not a copy.
+const scoped = new Set(sfcStyled.filter(isScoped));
 
 // --- Raw values (outside token files and token definitions).
 const stripVars = (v) => { let s = v, p; do { p = s; s = s.replace(/var\(--[\w-]+(,[^()]*)?\)/g, "T"); } while (s !== p); return s; };
@@ -228,27 +234,39 @@ const appClasses = classesIn([...appCss, ...sfcStyled]);
 // Same class defined in several screen files (copy-pasted piece: a component living outside the DS),
 // and DS components restyled by a screen (the DS says one thing, the screen another).
 const ruleOf = (f, c) => (parsed[f]?.decls || []).filter((d) => d.sel === "." + c).map((d) => `${d.at}|${d.prop}:${d.value.replace(/\s+/g, " ")}`).sort().join(";");
+const similar = (a, b) => { const A = new Set(a.split(";")), B = new Set(b.split(";")); const inter = [...A].filter((x) => B.has(x)).length; return inter / Math.max(A.size, B.size, 1) >= 0.5; };
 // A file "defines" .x when a selector is .x alone (.x, .x:hover, .x.is-open); .card .x is a contextual tweak.
 const ownClasses = (f) => new Set((parsed[f]?.selectors || []).flatMap((s) => s.sel.split(",").map((p) => (p.trim().match(/^\.(-?[_a-zA-Z][\w-]*)[^\s>+~]*$/) || [])[1]).filter(Boolean)));
 const definedIn = new Map(); // class -> [app files defining it]
 for (const f of [...appCss, ...sfcStyled]) for (const c of ownClasses(f)) { if (!definedIn.has(c)) definedIn.set(c, []); definedIn.get(c).push(f); }
+// var(--x) used but --x defined in no given file: theme shipped by a package (node_modules) or a token file left out.
+const codeText = appCode.concat(dsFiles.filter((f) => CODE.test(f))).map((f) => fs.readFileSync(f, "utf8")).join("\n");
+const definedVars = new Set([...Object.values(parsed).flatMap((p) => p.decls.filter((d) => d.prop.startsWith("--")).map((d) => d.prop)), ...[...codeText.matchAll(/["'`](--[\w-]+)["'`]|(?:^|[\s{;"'])(--[\w-]+)\s*:/gm)].map((m) => m[1] || m[2])]);
+const undefinedVars = new Map();
+if (!args.tailwind) for (const v of [...Object.values(parsed).flatMap((p) => p.decls.map((d) => d.value)), codeText].flatMap((t) => [...t.matchAll(/var\((--[\w-]+)\s*(,?)/g)])) if (!definedVars.has(v[1]) && !v[2]) undefinedVars.set(v[1], (undefinedVars.get(v[1]) || 0) + 1);
+const undefinedList = [...undefinedVars.entries()].sort((a, b) => b[1] - a[1]);
 const copied = [...definedIn.entries()].filter(([c, fs_]) => fs_.length > 1 && !dsClasses.has(c))
   .map(([c, files]) => ({ c, files, variants: new Set(files.map((f) => ruleOf(f, c))).size }))
   .map((x) => ({ ...x, differ: x.variants > 1 }))
+  // Scoped files only: keep the class if two versions share at least half their rules (a real copy that drifted).
+  .filter((x) => !x.files.every((f) => scoped.has(f)) || x.files.some((f, i) => x.files.slice(i + 1).some((g) => similar(ruleOf(f, x.c), ruleOf(g, x.c)))))
   .sort((a, b) => b.differ - a.differ || b.files.length - a.files.length);
 // DS classes styled by a screen: the selector's subject (last part) is a DS class, alone (.btn) or in context (.form .btn).
 const subjectClasses = (f) => new Set((parsed[f]?.selectors || []).flatMap((s) => s.sel.split(",").map((p) => { const last = p.trim().split(/[\s>+~]+/).at(-1) || ""; return (last.match(/^\.(-?[_a-zA-Z][\w-]*)/) || [])[1]; }).filter(Boolean)));
 const styledBy = new Map();
 // A static HTML page only sees the DS files it links (<link href>); build hashes (site-3f2a9c.css) ignored.
 const baseName = (f) => path.basename(f.split(/[?#]/)[0]).replace(/[-.][0-9a-f]{6,}(?=\.css$)/i, "");
-const dsFileClasses = new Map([...args.tokens, ...dsCss].filter((f) => parsed[f]).map((f) => [baseName(f), classesIn([f])]));
+// DS classes a screen could restyle: the ones the DS defines alone (.btn), not a contextual tweak (.promo .description).
+// Scoped DS components (Vue scoped, Svelte, Astro) cannot be reached from outside: left out.
+const dsFileClasses = new Map([...args.tokens, ...dsCss].filter((f) => parsed[f] && !dsScoped.has(f)).map((f) => [baseName(f), ownClasses(f)]));
+const dsSubjects = new Set([...dsFileClasses.values()].flatMap((x) => [...x]));
 // A screen CSS file sees what the HTML pages linking it see. No HTML in the project: everything.
 const htmlLinks = new Map(appCode.filter((f) => /\.html$/.test(f)).map((f) => [f, [...fs.readFileSync(f, "utf8").matchAll(/<link\b[^>]*href=["']([^"']+\.css[^"']*)["']/g)].map((m) => baseName(m[1]))]));
 const seenThrough = (links) => new Set(links.flatMap((b) => [...(dsFileClasses.get(b) || [])]));
 const dsSeenBy = (f) => {
   if (htmlLinks.has(f)) return seenThrough(htmlLinks.get(f));
   const pages = [...htmlLinks.values()].filter((l) => l.includes(baseName(f)));
-  return pages.length ? seenThrough(pages.flat()) : dsClasses;
+  return pages.length ? seenThrough(pages.flat()) : dsSubjects;
 };
 for (const f of [...appCss, ...sfcStyled]) { const seen = dsSeenBy(f); for (const c of subjectClasses(f)) if (seen.has(c)) { if (!styledBy.has(c)) styledBy.set(c, []); styledBy.get(c).push(f); } }
 const dsOverridden = [...styledBy.entries()].map(([c, files]) => ({ c, files })).sort((a, b) => b.files.length - a.files.length);
@@ -362,7 +380,7 @@ const palette = [], sxRaw = [], codePx = [];
 const pairs = new Map(); // "text-gray-950 dark:text-white" -> count
 for (const file of appCode) {
   const lines = fs.readFileSync(file, "utf8").split("\n");
-  const isComp = /\.(tsx|jsx|mdx|vue|svelte|astro)$/.test(file);
+  const isComp = /\.(tsx|jsx|mdx|md|vue|svelte|astro)$/.test(file);
   let fence = false; // inside a ``` block of an .mdx page (code shown to readers)
   let sample = false; // inside a code sample of the docs (<Code>{`...`})
   let inStyle = false; // inside a Vue / Svelte / Astro <style> block (read as CSS above)
@@ -373,7 +391,7 @@ for (const file of appCode) {
       if (inStyle) { skipped.add(i); if (/<\/style>/.test(l)) inStyle = false; return; }
       if (/<style\b/.test(l)) { skipped.add(i); inStyle = !/<\/style>/.test(l); return; }
     }
-    if (file.endsWith(".mdx") && /^\s*(```|~~~)/.test(l)) { fence = !fence; skipped.add(i); return; }
+    if (/\.mdx?$/.test(file) && /^\s*(```|~~~)/.test(l)) { fence = !fence; skipped.add(i); return; }
     if (fence) { skipped.add(i); return; }
     const ticks = (l.replace(/\\`/g, "").match(/`/g) || []).length;
     if (sample) { skipped.add(i); if (ticks % 2) sample = false; return; }
@@ -461,6 +479,7 @@ const rows = [
   ["Distinct breakpoints (aim for 3 or fewer)", breakpoints.size, breakpoints.size > 4 ? "debt" : "ok"],
   ["One-off classes used (app CSS)", maison.length, sev(maison.length, "debt")],
   ["Classes used but found in neither DS nor app", unknown.length, sev(unknown.length, "review")],
+  ["Tokens used but defined in no given file (theme in a package? add its CSS to tokens)", args.tailwind ? "n/a" : undefinedList.length, sev(undefinedList.length, "review")],
   ["Classes copied in several screen files (move to the DS)", copied.length, sev(copied.length, "debt")],
   ["  of which copies that already differ", copied.filter((x) => x.differ).length, sev(copied.filter((x) => x.differ).length, "debt")],
   ["DS components restyled by screens (.page .btn: add a variant)", dsOverridden.length, sev(dsOverridden.length, "debt")],
@@ -511,6 +530,7 @@ if (breakpoints.size) { h("Breakpoints (px, min N+1 counted with N)"); li([...br
 if (themeGaps.length) { h("Themes missing base tokens"); for (const t of themeGaps) li(`${rel(t.file)}: ${t.missing.length} missing (${t.missing.slice(0, 12).join(" ")}${t.missing.length > 12 ? " ..." : ""})`); }
 if (args.tokens.length && outsideTokens.length) { h("Tokens defined outside token files"); for (const t of top(outsideTokens, 40)) li(`${t.name}: ${t.files.map(rel).join(", ")}`); }
 if (maison.length) { h("One-off classes"); for (const [c, at] of top(maison, 40)) li(`.${c} x${at.length} (${at[0]})`); }
+if (undefinedList.length) { h("Tokens used but defined in no given file"); li(undefinedList.slice(0, 40).map(([v, n]) => `${v} x${n}`).join(" · ")); }
 if (copied.length) { h("Classes copied in several screen files"); for (const x of top(copied, 40)) li(`.${x.c} in ${x.files.length} files${x.differ ? `, ${x.variants} DIFFERENT versions` : ", same rules"} (${x.files.slice(0, 3).map(rel).join(", ")}${x.files.length > 3 ? ", ..." : ""})`); }
 if (dsOverridden.length) { h("DS components restyled by screens"); for (const x of top(dsOverridden, 40)) li(`.${x.c} (${x.files.slice(0, 3).map(rel).join(", ")}${x.files.length > 3 ? ", ..." : ""})`); }
 if (unknown.length) { h(args.tailwind ? "Unknown classes (typo, or CSS not given)" : "Unknown classes (Tailwind, typo, or CSS not given)"); for (const [c, at] of top(unknown, 40)) li(`${c} x${at.length} (${at[0]})`); }
