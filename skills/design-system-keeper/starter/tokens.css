@@ -1,0 +1,141 @@
+/* design-system-keeper starter, plain CSS (CSS Modules, Sass, any framework without Tailwind).
+   The ONE token file: import it once at the app root. Components read role tokens only.
+   Dark theme: follows the system, or force it with <html data-theme="dark|light">. */
+
+:root {
+  color-scheme: light dark;
+
+  /* Base layer: scales. Off-scale value = add it here first (governance). */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-size-xs: 0.75rem;   --line-height-xs: 1rem;      /* 12 */
+  --font-size-sm: 0.875rem;  --line-height-sm: 1.25rem;   /* 14 */
+  --font-size-md: 1rem;      --line-height-md: 1.5rem;    /* 16 */
+  --font-size-lg: 1.25rem;   --line-height-lg: 1.75rem;   /* 20 */
+  --font-size-xl: 1.5rem;    --line-height-xl: 2rem;      /* 24 */
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-bold: 600;
+
+  --space-1: 0.25rem;  /* 4 */
+  --space-2: 0.5rem;   /* 8 */
+  --space-3: 0.75rem;  /* 12 */
+  --space-4: 1rem;     /* 16 */
+  --space-6: 1.5rem;   /* 24 */
+  --space-8: 2rem;     /* 32 */
+  --space-12: 3rem;    /* 48 */
+
+  --radius-sm: 0.375rem;  /* chips, checkboxes */
+  --radius-md: 0.5rem;    /* controls */
+  --radius-lg: 0.625rem;  /* cards */
+  --radius-xl: 0.875rem;  /* dialogs */
+
+  --control-height-sm: 2rem;    /* 32 */
+  --control-height-md: 2.25rem; /* 36 */
+  --icon-size-sm: 1rem;         /* 16: inline, in buttons */
+  --icon-size-md: 1.25rem;      /* 20: alone */
+
+  --shadow-sm: 0 1px 2px oklch(0 0 0 / 0.06);
+  --shadow-md: 0 4px 12px oklch(0 0 0 / 0.1);
+  --duration-fast: 120ms;
+  --duration-normal: 200ms;
+  --z-dropdown: 50;
+  --z-dialog: 60;
+  --z-toast: 70;
+  /* 3 widths. Custom properties don't work inside @media: copy these values there.
+     @media (min-width: 40rem) / (min-width: 48rem) / (min-width: 64rem) */
+
+  /* Role layer: light. The theme changes only here. */
+  --color-bg: oklch(1 0 0);
+  --color-surface: oklch(1 0 0);
+  --color-surface-muted: oklch(0.97 0 0);
+  --color-text: oklch(0.145 0 0);
+  --color-text-muted: oklch(0.53 0 0);
+  --color-border: oklch(0.922 0 0);
+  --color-action: oklch(0.205 0 0);
+  --color-action-hover: oklch(0.3 0 0);
+  --color-on-action: oklch(0.985 0 0);
+  --color-focus: oklch(0.55 0.15 255);
+  --color-success: oklch(0.47 0.12 150);
+  --color-success-muted: oklch(0.96 0.03 150);
+  --color-success-border: oklch(0.85 0.07 150);
+  --color-warning: oklch(0.48 0.11 65);
+  --color-warning-muted: oklch(0.96 0.04 85);
+  --color-warning-border: oklch(0.86 0.09 85);
+  --color-info: oklch(0.48 0.15 255);
+  --color-info-muted: oklch(0.96 0.025 255);
+  --color-info-border: oklch(0.85 0.06 255);
+  --color-danger: oklch(0.53 0.22 27);
+  --color-danger-muted: oklch(0.96 0.025 25);
+  --color-danger-border: oklch(0.86 0.07 25);
+  --color-on-danger: oklch(0.985 0 0);
+}
+
+/* Role layer: dark. Same names, other values. Written twice (system + forced): keep both in sync. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-bg: oklch(0.145 0 0);
+    --color-surface: oklch(0.205 0 0);
+    --color-surface-muted: oklch(0.269 0 0);
+    --color-text: oklch(0.985 0 0);
+    --color-text-muted: oklch(0.708 0 0);
+    --color-border: oklch(1 0 0 / 10%);
+    --color-action: oklch(0.922 0 0);
+    --color-action-hover: oklch(0.85 0 0);
+    --color-on-action: oklch(0.205 0 0);
+    --color-focus: oklch(0.7 0.13 255);
+    --color-success: oklch(0.8 0.13 150);
+    --color-success-muted: oklch(0.27 0.05 150);
+    --color-success-border: oklch(0.4 0.08 150);
+    --color-warning: oklch(0.83 0.12 80);
+    --color-warning-muted: oklch(0.28 0.05 75);
+    --color-warning-border: oklch(0.42 0.08 75);
+    --color-info: oklch(0.8 0.1 255);
+    --color-info-muted: oklch(0.27 0.05 255);
+    --color-info-border: oklch(0.4 0.09 255);
+    --color-danger: oklch(0.704 0.191 22.216);
+    --color-danger-muted: oklch(0.27 0.06 25);
+    --color-danger-border: oklch(0.42 0.1 25);
+    --color-on-danger: oklch(0.145 0 0);
+  }
+}
+:root[data-theme="dark"] {
+  --color-bg: oklch(0.145 0 0);
+  --color-surface: oklch(0.205 0 0);
+  --color-surface-muted: oklch(0.269 0 0);
+  --color-text: oklch(0.985 0 0);
+  --color-text-muted: oklch(0.708 0 0);
+  --color-border: oklch(1 0 0 / 10%);
+  --color-action: oklch(0.922 0 0);
+  --color-action-hover: oklch(0.85 0 0);
+  --color-on-action: oklch(0.205 0 0);
+  --color-focus: oklch(0.7 0.13 255);
+  --color-success: oklch(0.8 0.13 150);
+  --color-success-muted: oklch(0.27 0.05 150);
+  --color-success-border: oklch(0.4 0.08 150);
+  --color-warning: oklch(0.83 0.12 80);
+  --color-warning-muted: oklch(0.28 0.05 75);
+  --color-warning-border: oklch(0.42 0.08 75);
+  --color-info: oklch(0.8 0.1 255);
+  --color-info-muted: oklch(0.27 0.05 255);
+  --color-info-border: oklch(0.4 0.09 255);
+  --color-danger: oklch(0.704 0.191 22.216);
+  --color-danger-muted: oklch(0.27 0.06 25);
+  --color-danger-border: oklch(0.42 0.1 25);
+  --color-on-danger: oklch(0.145 0 0);
+}
+
+/* Base styles: page reads the roles. Visible keyboard focus everywhere (WCAG 2.4.7). */
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+}
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --duration-fast: 0ms; --duration-normal: 0ms; }
+}

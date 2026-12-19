@@ -1,0 +1,23 @@
+# Adapter: plain CSS, CSS Modules, Sass, CSS-in-JS
+
+## Where things live
+- Tokens: ONE file (`tokens.css`), imported once at the app root. New project: `starter/tokens.css`.
+- Sass: the token file stays CSS custom properties (they switch with the theme at runtime); Sass variables only for build-time things (breakpoints in `@media`).
+- DS components: one folder (`src/ds/` or `src/components/ui/`), one component per file with its styles (`Button.tsx` + `Button.module.css`).
+- Audit: `ds.config.json` with `"tokens": ["src/tokens.css"], "ds": ["src/ds"], "app": ["src"]`.
+
+## Tokens
+- Base, role, component layers (`tokens.md`). Components read `var(--color-*)`, `var(--space-*)`, `var(--font-size-*)`; never a raw value.
+- Dark theme: same role names redefined under `prefers-color-scheme: dark` and `[data-theme="dark"]` (the starter does both; keep them identical).
+- Breakpoints: custom properties don't work in `@media`; write the 3 widths as written in the token file comment, nowhere else. Sass: `$bp-sm/md/lg` in one partial.
+- CSS-in-JS (styled-components, Emotion): the theme object reads the CSS variables (`color: var(--color-text)`), so the light/dark switch stays in CSS.
+
+## Components
+- Class names: `.button`, `.button--primary`, `.button--sm` (or module classes `styles.primary`). Variant = modifier class, never a new component.
+- States in the component file: `:hover`, `:focus-visible`, `:disabled`, `[aria-busy="true"]`, `[aria-invalid="true"]`.
+- Screens never style a DS component from outside (`.page .button {}` = defect); need a look = variant in the DS.
+
+## Screens
+- Layout classes only (one small `layout.css`: stack, row, grid, page) reading `--space-*`.
+- `style=` only for computed values through a variable: `style={{ "--progress": "40%" }}`.
+- Recipes: `../recipes.md`.

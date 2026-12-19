@@ -18,21 +18,23 @@ Analogy: a box of Lego. Every screen is built from the pieces in the box. Missin
 ## Pick the job
 | Request | Do |
 |---|---|
-| Create a DS | audit what exists, then `references/tokens.md` and `references/components.md` |
+| Create a DS | `references/detect.md` (stack, or default stack if empty), the stack's adapter in `references/stacks/`, then `references/tokens.md` and `references/components.md` |
+| Build a screen | the stack's adapter + `references/recipes.md` (form, table, empty, error, loading, dashboard) |
 | Audit, "is it clean?" | audit script (below) + rules vs code contradictions; report (see Report) |
 | Add to the DS, new screen | `references/governance.md` |
 | Hand off to devs | `references/handoff.md` |
 
 Script: `node <this folder>/scripts/audit.mjs`, run from the project root.
-- Paths: `ds.config.json` at the root (`{"tokens": [...], "ds": [...], "app": [...], "icons": [16, 20]}`), or `--tokens <files> --ds <files or folders> --app <folders>`; shadcn project with neither: read from `components.json`.
-- Tailwind is detected (`package.json`): its utilities and variants are not reported, only hardcoded values (`w-[13px]`, `bg-[#fff]`, `bg-blue-500`).
+- Paths: `ds.config.json` at the root (`{"tokens": [...], "ds": [...], "app": [...], "icons": [16, 20]}`; `app` may contain `ds`, DS files are read as DS), or `--tokens <files> --ds <files or folders> --app <folders>`; shadcn project with neither: read from `components.json`.
+- Tailwind is detected (`package.json`): its utilities and variants are not reported, only hardcoded values (`w-[13px]`, `bg-[#fff]`, `bg-blue-500`) and classes off a closed scale (`text-lg` once `--text-*: initial`).
 - Options: `--md` markdown report; `--icons 16,20` allowed icon sizes; `--strict` exit 1 on blocking defects (default: report only, exit 0).
 - Write `ds.config.json` once paths are known, so every later audit uses the same ones.
 
 ## Before anything
 - Read the project's design rules and current plan (project notes: `CLAUDE.md`, `DESIGN.md`, design docs, plan files).
 - A decision the user validated is never undone silently; contradiction = flag it, the user decides.
-- Read the devs' stack (`package.json`, project notes): it decides the delivered format.
+- Read the devs' stack (`references/detect.md`): it decides the format; follow its adapter (`references/stacks/`).
+- New DS: start from `starter/` (`tailwind-shadcn.css` or `tokens.css`): closed scales, role colors with contrast checked, light and dark.
 - Never change the stack: work with what is there.
 - Unvalidated proposal: shown as an option, never applied.
 

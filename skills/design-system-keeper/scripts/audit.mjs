@@ -284,6 +284,30 @@ function twClassLiterals(src) {
   }
   return [...found.values()];
 }
+// Closed Tailwind v4 scales: `--text-*: initial;` in @theme removes the defaults, so text-lg
+// is not generated at all (silent: no size). Classes using a default name not re-declared = blocking.
+const TW_DEFAULTS = {
+  text: { re: /^text-(xs|sm|base|lg|[2-9]?xl)$/, keys: "xs sm base lg xl 2xl 3xl 4xl 5xl 6xl 7xl 8xl 9xl" },
+  radius: { re: /^rounded(?:-[trblse]{1,2})?-(xs|sm|md|lg|[2-4]?xl)$/, keys: "xs sm md lg xl 2xl 3xl 4xl" },
+  shadow: { re: /^shadow-([2]?xs|sm|md|lg|[2]?xl)$/, keys: "2xs xs sm md lg xl 2xl" },
+  "font-weight": { re: /^font-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black)$/, keys: "" },
+  breakpoint: { variant: true, keys: "sm md lg xl 2xl" },
+};
+const closed = {}; // namespace -> Set of allowed keys
+if (args.tailwind) for (const f of args.tokens) {
+  if (!fs.existsSync(f) || !fs.statSync(f).isFile()) continue;
+  const src = fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const m of src.matchAll(/--([\w-]+)-\*\s*:\s*initial\s*;/g)) if (TW_DEFAULTS[m[1]]) closed[m[1]] = new Set();
+  for (const ns of Object.keys(closed)) for (const m of src.matchAll(new RegExp(`--${ns}-([\\w.]+)\\s*:`, "g"))) if (!m[1].includes("--")) closed[ns].add(m[1]);
+}
+const offScale = [], dsArbitrary = [];
+function checkClosed(c, u, at) {
+  for (const [ns, allowed] of Object.entries(closed)) {
+    const d = TW_DEFAULTS[ns];
+    if (d.variant) { for (const v of splitVariants(c).slice(0, -1)) { const k = v.replace(/^max-/, ""); if (d.keys.split(" ").includes(k) && !allowed.has(k)) offScale.push({ c, at, ns }); } }
+    else { const m = u.match(d.re); if (m && !allowed.has(m[1])) offScale.push({ c, at, ns }); }
+  }
+}
 const used = new Map(); // class -> [file:line]
 const inlineStyles = [], arbitrary = [], codeColors = [], icons = new Map(); // icons: size -> [file:line]
 const palette = [], sxRaw = [], codePx = [];
@@ -335,11 +359,24 @@ for (const file of appCode) {
       const arb = twArbitrary(u);
       if (arb) arbitrary.push({ c, at, raw: arb.raw });
       if (TW_PALETTE.test(u)) palette.push({ c, at });
+      checkClosed(c, u, at);
       const name = u.replace(/\/[\w.[\]]+$/, "");
       if (!dsClasses.has(name) && !appClasses.has(name) && (TW_KNOWN.test(name) || arb || /^[\w-]+-\(--[\w-]+\)$/.test(name))) continue; // known Tailwind utility
       if (!used.has(name)) used.set(name, []);
       used.get(name).push(at);
     }
+  }
+}
+if (args.tailwind) for (const file of dsFiles.filter((f) => CODE.test(f))) {
+  const src = fs.readFileSync(file, "utf8");
+  for (const { s, line } of twClassLiterals(src)) for (const c of s.split(/\s+/)) {
+    if (!c || c.includes("$") || c.endsWith("-") || /^[a-z_]\w*\.[a-z_]/i.test(c) || !/^[-!*@\w[]/.test(c)) continue;
+    const u = twUtility(c);
+    if (!u) continue;
+    const at = `${rel(file)}:${line + 1}`;
+    const arb = twArbitrary(u);
+    if (arb) dsArbitrary.push({ c, at, raw: arb.raw });
+    checkClosed(c, u, at);
   }
 }
 const notDs = [...used.entries()].filter(([c]) => !dsClasses.has(c));
@@ -353,7 +390,7 @@ const scale = (re) => { const m = new Map(); for (const r of rawReal) if (re.tes
 
 // --- Blocking = a dev will ship something other than the DS: hardcoded values, duplicate tokens,
 //     arbitrary values with a raw value, colors written in code. "Review" never blocks.
-const blocking = rawReal.length + dupTokens.length + arbitraryRaw.length + codeColors.length;
+const blocking = rawReal.length + dupTokens.length + arbitraryRaw.length + codeColors.length + offScale.length;
 
 // --- Output.
 const top = (arr, n = args.max) => arr.slice(0, n);
@@ -378,6 +415,8 @@ const rows = [
 ];
 const extra = [
   ["Tailwind palette colors in screens (bg-blue-500: use a role token)", args.tailwind ? palette.length : "n/a", sev(palette.length, "debt")],
+  ["Classes off a closed scale (text-lg after --text-*: initial: not generated)", args.tailwind ? offScale.length : "n/a", sev(offScale.length, "blocking")],
+  ["Arbitrary values inside DS components (w-[13px] in ui/: list them or fold into tokens)", args.tailwind ? dsArbitrary.length : "n/a", sev(dsArbitrary.length, "review")],
   ["sx= with hardcoded values (component library)", sxRaw.length, sev(sxRaw.length, "debt")],
   ["px written in code (\"13px\")", codePx.length, sev(codePx.length, "review")],
   ["Vue / Svelte files with a <style> block (read as app CSS)", sfcStyled.length, ""],
@@ -415,6 +454,8 @@ if (unknown.length) { h(args.tailwind ? "Unknown classes (typo, or CSS not given
 if (inlineStyles.length) { h("style= in code"); for (const s of top(inlineStyles, 30)) li(`${s.bad ? "DEFECT " : ""}${s.at}  ${s.body}`); }
 if (icons.size) { h("Icon sizes (size=)"); for (const [n, at] of [...icons.entries()].sort((a, b) => b[1].length - a[1].length)) li(`${args.icons.includes(n) ? "" : "OFF SCALE "}${n} px x${at.length} (${at[0]})`); }
 if (arbitrary.length) { h("Tailwind arbitrary values"); for (const a of top([...arbitraryRaw, ...arbitrary.filter((x) => !x.raw)])) li(`${a.raw ? "HARDCODED " : ""}${a.c}  ${a.at}`); }
+if (offScale.length) { h("Classes off a closed scale (not generated)"); for (const o of top(offScale)) li(`${o.c}  ${o.at}  (${o.ns})`); }
+if (dsArbitrary.length) { h("Arbitrary values inside DS components"); for (const a of top(dsArbitrary)) li(`${a.c}  ${a.at}`); }
 if (codeColors.length) { h("Colors in code"); for (const c of top(codeColors)) li(`${c.at}  ${c.v}`); }
 if (palette.length) { h("Tailwind palette colors in screens"); for (const p of top(palette)) li(`${p.c}  ${p.at}`); }
 if (sxRaw.length) { h("sx= with hardcoded values"); for (const s of top(sxRaw)) li(`${s.at}  ${s.body}`); }
