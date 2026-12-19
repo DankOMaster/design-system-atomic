@@ -19,14 +19,14 @@ Analogy: a box of Lego. Every screen is built from the pieces in the box. Missin
 | Request | Do |
 |---|---|
 | Create a DS | `references/detect.md` (stack, or default stack if empty), the stack's adapter in `references/stacks/`, then `references/tokens.md` and `references/components.md` |
-| Build a screen | the stack's adapter + `references/recipes.md` (form, table, empty, error, loading, dashboard) |
+| Build a screen | the stack's adapter + `references/recipes.md` (form, table, empty, error, loading, dashboard); then look at it at phone width (390 px): a table of more than 3 columns becomes cards |
 | Audit, "is it clean?" | audit script (below) + rules vs code contradictions; report (see Report) |
 | Add to the DS, new screen | `references/governance.md` |
 | Hand off to devs | `references/handoff.md` |
 
 Script: `node <this folder>/scripts/audit.mjs`, run from the project root.
 - Paths: `ds.config.json` at the root (`{"tokens": [...], "ds": [...], "app": [...], "themes": [...], "ignore": [...], "icons": [16, 20]}`; `app` may contain `ds`, DS files are read as DS), or `--tokens <files> --ds <files or folders> --app <folders> --themes <files> --ignore <files or folders>`; shadcn project with neither: read from `components.json`. A path that does not exist stops the script (exit 2).
-- `ignore`: pages that are not screens (DS docs, inspiration or mockup pages). Ask the user which ones before leaving them out.
+- `ignore`: pages that are not screens (DS docs, inspiration or mockup pages), and parts the user put out of the DS on purpose (a frozen old site). Ask the user which ones before leaving them out.
 - `themes`: alternate theme files that redefine the same tokens on purpose (brand or color variants). Not counted as duplicates; the report lists base tokens a theme lacks (broken if the theme replaces the base instead of layering on it).
 - `<style>` blocks of `.vue`, `.svelte`, `.astro` files are read as screen CSS. A class defined in several of them is a copied component: it belongs in the DS. Scoped blocks with the same name but unrelated rules are not copies. DS components written as `.vue` / `.svelte` files count as DS CSS.
 - Named themes (`[data-theme="blue"]`, `.theme-blue`) are not duplicates of the base tokens.
