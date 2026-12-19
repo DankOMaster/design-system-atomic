@@ -12,7 +12,8 @@ Goal: devs have nothing to translate or guess.
 
 ## DESIGN.md (Google, open format, "alpha")
 - One file at the root of the code: tokens first in YAML (the values of record), then the sections Overview, Colors, Typography, Layout, Elevation, Shapes, Motion, Components, Do's and Don'ts (the why).
-- Generated from the token file, never typed by hand next to it (single source).
+- Written from the token file: values copied from it, never invented; updated in the same change as the tokens (no generator exists, the lint catches drift in references, not in values).
+- Lint needs: the main action color named `primary` in `colors`; plain values (no `clamp()`: give the desktop size, the phone size in prose).
 - YAML `components:` links tokens to components: one entry per DS component and state (`button-primary`, `button-primary-hover`), values as references (`backgroundColor: "{colors.primary}"`, `rounded: "{rounded.md}"`).
   - Properties: `backgroundColor`, `textColor`, `typography`, `rounded`, `padding`, `size`, `height`, `width`.
   - Without it the lint checks no contrast and flags every color as `orphaned-tokens`. A color used by no component: drop it or say where it goes.
