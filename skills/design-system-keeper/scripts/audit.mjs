@@ -229,6 +229,12 @@ for (const [file, p] of Object.entries(parsed)) {
   }
   for (const m of p.medias.filter((x) => x.name)) breakpoints.set(m.name, (breakpoints.get(m.name) || 0) + 1);
   for (const m of p.medias) for (const b of m.q.matchAll(/(min|max)-width:\s*([\d.]+(px|rem|em))/g)) mediaWidths.push({ kind: b[1], px: parseFloat(b[2]) * (/px/.test(b[3]) ? 1 : 16) });
+  // Range syntax (Media Queries 4): (width <= 820px), (width > 820px), (600px <= width).
+  const toPx = (n, u) => parseFloat(n) * (u === "px" ? 1 : 16);
+  for (const m of p.medias) {
+    for (const b of m.q.matchAll(/\bwidth\s*(<=|>=|<|>)\s*([\d.]+)(px|rem|em)/g)) { const px = toPx(b[2], b[3]); mediaWidths.push(b[1][0] === "<" ? { kind: "max", px: b[1] === "<" ? px - 0.02 : px } : { kind: "min", px: b[1] === ">" ? px + 1 : px }); }
+    for (const b of m.q.matchAll(/([\d.]+)(px|rem|em)\s*(<=|>=|<|>)\s*width\b/g)) { const px = toPx(b[1], b[2]); mediaWidths.push(b[3][0] === "<" ? { kind: "min", px: b[3] === "<" ? px + 1 : px } : { kind: "max", px: b[3] === ">" ? px - 0.02 : px }); }
+  }
 }
 // One breakpoint written two ways: max 860 / min 861, max 767 / min 768 (Webflow), max 809.98 / min 810 (Framer): shown as the max (860, 767, 809).
 {
@@ -288,9 +294,15 @@ const codeText = appCode.concat(dsFiles.filter((f) => CODE.test(f))).map(readCod
 const scssText = Object.keys(parsed).filter((f) => /\.scss$/.test(f)).map((f) => fs.readFileSync(f, "utf8")).join("\n"); // maps: (--x: v, ...)
 const definedVars = new Set([...[...scssText.matchAll(/(?:^|[\s(,{;])(--[\w-]+)\s*:/gm)].map((m) => m[1]), ...Object.values(parsed).flatMap((p) => p.decls.filter((d) => d.prop.startsWith("--")).map((d) => d.prop)), ...[...codeText.matchAll(/["'`](--[\w-]+)["'`]|(?:^|[\s{;"'])(--[\w-]+)\s*:/gm)].map((m) => m[1] || m[2])]);
 const undefinedVars = new Map();
-if (!args.tailwind) for (const v of [...Object.values(parsed).flatMap((p) => p.decls.map((d) => d.value)), codeText].flatMap((t) => [...t.matchAll(/var\((--[\w-]+)\s*(,?)/g)])) if (!definedVars.has(v[1]) && !v[2] && !v[1].endsWith("-")) undefinedVars.set(v[1], (undefinedVars.get(v[1]) || 0) + 1);
+// Set at runtime by a library (Tailwind internals, Radix, Swiper, Framer, Embla, Headless UI): not a missing token.
+const LIB_VAR = /^--(tw|radix|swiper|framer|embla|headlessui|reach|motion|vaul)-/;
+// Built site compiled with Tailwind: its CSS carries --tw-* internals. Class strings are then read as Tailwind utilities.
+const builtTw = args.built && !args.tailwind && Object.values(parsed).some((p) => p.decls.some((d) => d.prop.startsWith("--tw-")));
+if (!args.tailwind) for (const v of [...Object.values(parsed).flatMap((p) => p.decls.map((d) => d.value)), codeText].flatMap((t) => [...t.matchAll(/var\((--[\w-]+)\s*(,?)/g)])) if (!definedVars.has(v[1]) && !v[2] && !v[1].endsWith("-") && !LIB_VAR.test(v[1])) undefinedVars.set(v[1], (undefinedVars.get(v[1]) || 0) + 1);
 const undefinedList = [...undefinedVars.entries()].sort((a, b) => b[1] - a[1]);
-const copiedAll = [...definedIn.entries()].filter(([c, fs_]) => fs_.length > 1 && !dsClasses.has(c))
+// A library file (vendor bundle, Font Awesome, Swiper, a platform's checkout CSS) is not the team's copy: the team's file overrides it.
+const LIB_FILE = /vendor|swiper|slick|font-?awesome|(^|[-_.])all\.min\.css$|accelerated-checkout/i; // not every *.min.css: Webflow ships the site's own CSS minified
+const copiedAll = [...definedIn.entries()].map(([c, fs_]) => [c, fs_.filter((f) => !LIB_FILE.test(path.basename(f)))]).filter(([c, fs_]) => fs_.length > 1 && !dsClasses.has(c))
   .map(([c, files]) => ({ c, files, variants: new Set(files.map((f) => ruleOf(f, c))).size }))
   .map((x) => ({ ...x, differ: x.variants > 1 }))
   // Scoped files or SCSS partials only: keep the class if two versions share at least half their rules (a real copy that drifted).
@@ -436,6 +448,11 @@ function styleBlocks(t) {
 // Raw value inside a style object (theme values like p: 2, color: "primary.main", theme.spacing(1) are fine).
 // 0px is not a value; 1px on a border/outline is a hairline (tolerated, like in CSS).
 const styleRaw = (l) => { let x = l.replace(/^\s*\/\/.*$/, "").replace(/\$\{[^}]*\}/g, "T").replace(/(?<![\d.])0px\b/g, "0"); if (/border|outline|divider/i.test(x)) x = x.replace(/(?<![\d.])1px\b/g, "H"); return /["'`]#[0-9a-fA-F]{3,8}["'`\s]|\b(rgba?|hsla?|oklch)\(\s*[\d.]|["'`\s(]-?\d*\.?\d+px\b|\b(fontSize|fontWeight|zIndex|letterSpacing)\s*:\s*-?\d/.test(x); };
+// style= that changes the look. Not visual: custom properties, color:transparent and data: placeholders (image components),
+// padding-top/bottom in % (aspect-ratio box), enable-background (old SVG attribute).
+const visualStyle = (b) => /(font|color|background|margin|padding|gap|border|radius|shadow)/i.test(b
+  .replace(/["']?--[\w-]+["']?\s*:[^;]*;?/g, "").replace(/color\s*:\s*transparent\s*;?/gi, "").replace(/background(-image)?\s*:\s*url\((["']|&quot;)?data:[^)]*\)\s*;?/gi, "")
+  .replace(/background-(size|position|repeat)\s*:[^;]*;?/gi, "").replace(/padding-(top|bottom)\s*:\s*[\d.]+%\s*;?/gi, "").replace(/enable-background\s*:[^;]*;?/gi, ""));
 // Library state classes (Mui-selected, MuiButton-root, chakra-*, mantine-*, ant-*) come from the component library.
 const LIB_CLASS = /^(Mui[A-Z-]|chakra-|mantine-|ant-)/;
 const used = new Map(); // class -> [file:line]
@@ -466,16 +483,16 @@ for (const file of appCode) {
     for (const m of l.matchAll(/(?<![\w-])size=\{?["']?(\d+(?:\.\d+)?)["']?\}?/g)) { const n = +m[1]; if (!icons.has(n)) icons.set(n, []); icons.get(n).push(at); }
     if (!args.tailwind) for (const strs of classStrings(l)) for (const s of strs) for (const c of s.split(/\s+/)) {
       if (!c || c.includes("$") || c.endsWith("-") || /^[a-z_]\w*\.[a-z_]/i.test(c) || !/^-?[_a-zA-Z][\w:/.[\]#%-]*$/.test(c)) continue;
-      if (/\[[^\]]+\]/.test(c)) arbitrary.push({ c, at, raw: true });
+      if (/\[[^\]]+\]/.test(c)) { const a = builtTw ? twArbitrary(twUtility(c)) : { raw: true }; if (a) arbitrary.push({ c, at, raw: a.raw }); }
       if (!used.has(c)) used.set(c, []);
       used.get(c).push(at);
     }
     const noStrings = l.replace(/"(?:[^"\\]|\\.)*"/g, '""');
     if (/\.html$/.test(file) && /\bstyle="/.test(noStrings)) { // built or minified pages: many elements on one line
-      for (const m of l.matchAll(/\bstyle="([^"]*)"/g)) if (m[1].trim()) inlineStyles.push({ at, bad: /(font|color|background|margin|padding|gap|border|radius|shadow)/i.test(m[1].replace(/--[\w-]+\s*:[^;]*;?/g, "")), body: m[1].trim().slice(0, 90) });
+      for (const m of l.matchAll(/\bstyle="([^"]*)"/g)) if (m[1].trim()) inlineStyles.push({ at, bad: visualStyle(m[1]), body: m[1].trim().slice(0, 90) });
     } else if (/\bstyle=\{\{|\bstyle="/.test(noStrings)) { // style= quoted inside a doc text: ignored
       const body = styleAt.get(i)?.body.replace(/\s+/g, " ").replace(/^\{|\}$/g, "") || (l.match(/style=\{\{(.*?)\}\}/) || l.match(/style="([^"]*)"/) || [, l])[1];
-      const bad = /(font|color|background|margin|padding|gap|border|radius|shadow)/i.test(body.replace(/"--[\w-]+"\s*:/g, ""));
+      const bad = visualStyle(body);
       inlineStyles.push({ at, bad, body: body.trim().slice(0, 90) });
     }
     if (isComp) {
@@ -521,6 +538,8 @@ if (args.tailwind) for (const file of dsFiles.filter((f) => CODE.test(f))) {
 const notDs = [...used.entries()].filter(([c]) => !dsClasses.has(c));
 const maison = notDs.filter(([c]) => appClasses.has(c));
 const unknown = notDs.filter(([c]) => !appClasses.has(c) && !LIB_CLASS.test(c));
+// Built site: the same class on 40 cards is one decision, counted once (xN kept for the listing).
+if (args.built) { const seen = new Map(); for (const a of arbitrary) { if (seen.has(a.c)) seen.get(a.c).n++; else seen.set(a.c, { ...a, n: 1 }); } arbitrary.splice(0, arbitrary.length, ...seen.values()); }
 const arbitraryRaw = arbitrary.filter((a) => a.raw);
 const offIcons = [...icons.keys()].filter((n) => !args.icons.includes(n));
 
@@ -577,7 +596,7 @@ const table = (rs) => {
   else for (const r of rs) out.push(`  ${String(r[1]).padStart(5)}  ${r[0]}${r[2] ? "  [" + r[2] + "]" : ""}`);
 };
 out.push(args.md ? "# Design system audit" : "DESIGN SYSTEM AUDIT");
-out.push(`Files: ${args.tokens.length} tokens, ${dsFiles.length} DS, ${appCss.length} app CSS, ${appCode.length} code${args.ignore.length ? `, ${args.ignore.length} ignored path(s)` : ""}. Paths from: ${source}. Tailwind: ${args.tailwind ? "yes" : "no"}.${args.built ? " Built site (--built): rules shipped in several pages counted once." : ""}`);
+out.push(`Files: ${args.tokens.length} tokens, ${dsFiles.length} DS, ${appCss.length} app CSS, ${appCode.length} code${args.ignore.length ? `, ${args.ignore.length} ignored path(s)` : ""}. Paths from: ${source}. Tailwind: ${args.tailwind ? "yes" : builtTw ? "yes (seen in the built CSS)" : "no"}.${args.built ? " Built site (--built): rules shipped in several pages counted once." : ""}`);
 h("Summary");
 table(rows);
 h("Stack-aware checks");
@@ -604,7 +623,7 @@ if (dsOverridden.length) { h("DS components restyled by screens"); for (const x 
 if (unknown.length && !args.built) { h(args.tailwind ? "Unknown classes (typo, or CSS not given)" : "Unknown classes (Tailwind, typo, or CSS not given)"); for (const [c, at] of top(unknown, 40)) li(`${c} x${at.length} (${at[0]})`); }
 if (inlineStyles.length) { h("style= in code"); for (const s of top(inlineStyles.sort((a, b) => b.bad - a.bad), 30)) li(`${s.bad ? "DEFECT " : ""}${s.at}  ${s.body}`); }
 if (icons.size) { h("Icon sizes (size=)"); for (const [n, at] of [...icons.entries()].sort((a, b) => b[1].length - a[1].length)) li(`${args.icons.includes(n) ? "" : "OFF SCALE "}${n} px x${at.length} (${at[0]})`); }
-if (arbitrary.length) { h("Tailwind arbitrary values"); for (const a of top([...arbitraryRaw, ...arbitrary.filter((x) => !x.raw)])) li(`${a.raw ? "HARDCODED " : ""}${a.c}  ${a.at}`); }
+if (arbitrary.length) { h("Tailwind arbitrary values"); for (const a of top([...arbitraryRaw, ...arbitrary.filter((x) => !x.raw)])) li(`${a.raw ? "HARDCODED " : ""}${a.c}${a.n > 1 ? ` x${a.n}` : ""}  ${a.at}`); }
 if (offScale.length) { h("Classes off a closed scale (not generated)"); for (const o of top(offScale)) li(`${o.c}  ${o.at}  (${o.ns})`); }
 if (dsArbitrary.length) { h("Arbitrary values inside DS components"); for (const a of top(dsArbitrary)) li(`${a.c}  ${a.at}`); }
 const colorsPerFile = Object.entries(codeColors.reduce((m, c) => { const f = c.at.replace(/:\d+$/, ""); m[f] = (m[f] || 0) + 1; return m; }, {})).filter(([, n]) => n >= 30).sort((a, b) => b[1] - a[1]);
