@@ -19,6 +19,28 @@ Goal: devs have nothing to translate or guess.
 ## Guardrails on the devs' side (suggest, don't impose)
 - Lint: no Tailwind arbitrary values, no color or px outside tokens in CSS, no `style` except computed variables.
 - Review: every new piece goes through governance (Exceptions otherwise).
+- Audit in their repo: copy `scripts/audit.mjs` to the project (e.g. `scripts/ds-audit.mjs`) with a `ds.config.json` at the root. Start report only; add `--strict` once the blocking count is 0.
+
+Pre-commit hook (`.git/hooks/pre-commit`, executable, or the same line in husky / lefthook):
+```sh
+#!/bin/sh
+node scripts/ds-audit.mjs --strict > /dev/null || { node scripts/ds-audit.mjs | tail -40; exit 1; }
+```
+
+GitHub Action (`.github/workflows/ds-audit.yml`, checked 2026-12: checkout v7, setup-node v7):
+```yaml
+name: DS audit
+on: [pull_request]
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: node scripts/ds-audit.mjs --md --strict >> "$GITHUB_STEP_SUMMARY"
+```
 
 ## The delivered package
 Link to the DS docs, DESIGN.md, token file, old to new mapping, version + changelog, Exceptions page. Message to devs: through the person the project designates, in the devs' language.

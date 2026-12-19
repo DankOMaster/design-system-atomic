@@ -23,7 +23,11 @@ Analogy: a box of Lego. Every screen is built from the pieces in the box. Missin
 | Add to the DS, new screen | `references/governance.md` |
 | Hand off to devs | `references/handoff.md` |
 
-Script: `node <this folder>/scripts/audit.mjs --tokens <token files> --ds <DS CSS files> --app <screen folders>` (`--md`: markdown report; `--icons 16,20`: allowed icon sizes).
+Script: `node <this folder>/scripts/audit.mjs`, run from the project root.
+- Paths: `ds.config.json` at the root (`{"tokens": [...], "ds": [...], "app": [...], "icons": [16, 20]}`), or `--tokens <files> --ds <files or folders> --app <folders>`; shadcn project with neither: read from `components.json`.
+- Tailwind is detected (`package.json`): its utilities and variants are not reported, only hardcoded values (`w-[13px]`, `bg-[#fff]`, `bg-blue-500`).
+- Options: `--md` markdown report; `--icons 16,20` allowed icon sizes; `--strict` exit 1 on blocking defects (default: report only, exit 0).
+- Write `ds.config.json` once paths are known, so every later audit uses the same ones.
 
 ## Before anything
 - Read the project's design rules and current plan (project notes: `CLAUDE.md`, `DESIGN.md`, design docs, plan files).

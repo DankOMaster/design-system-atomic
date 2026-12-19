@@ -1,52 +1,105 @@
 #!/usr/bin/env node
-// Audit d'un design system : tout ce qui sort des tokens et des composants du DS.
-// Usage : node audit.mjs --tokens a.css [b.css] --ds ui.css [...] --app src/pages [src/app] [--icons 16,20] [--md] [--max 15]
-// --tokens : fichiers où les valeurs brutes sont permises (définition des tokens).
-// --ds     : CSS des composants du DS (doivent n'utiliser que des tokens).
-// --app    : dossiers des écrans (CSS maison, classes, style=, valeurs Tailwind arbitraires).
-// --icons  : tailles d'icônes permises en px (défaut 16,20) ; les autres sont signalées.
-// Exemples de code dans la doc (<Code>{`…`}, <pre>, code={`…`} sur plusieurs lignes) : ignorés.
-// Sans dépendance. Lecture seule.
+// Design system audit: everything that escapes the DS tokens and components.
+// Usage: node audit.mjs [--config ds.config.json] [--tokens a.css ...] [--ds ui.css src/components/ui ...]
+//                       [--app src ...] [--icons 16,20] [--tailwind | --no-tailwind] [--md] [--max 15] [--strict]
+// Config: ds.config.json in the current folder, or --config <file>:
+//   {"tokens": ["src/index.css"], "ds": ["src/components/ui"], "app": ["src"], "icons": [16, 20], "tailwind": true}
+//   Paths are relative to the config file. Paths given on the command line replace the config ones.
+//   No config and no paths: guessed from shadcn's components.json when present.
+// --tokens : files where raw values are allowed (token definitions, Tailwind @theme).
+// --ds     : DS files or folders (component CSS, shadcn components/ui). Not audited as screens.
+// --app    : screens (files or folders). Reads .css, .tsx, .jsx, .ts, .js, .vue, .svelte, .html.
+// --icons  : allowed icon sizes in px (default 16,20).
+// --strict : exit 1 when a blocking defect is found. Default: report only, exit 0.
+// Code samples in docs (<Code>{`...`}, <pre>, code={`...`} over several lines) are ignored.
+// No dependencies. Read only.
 import fs from "node:fs";
 import path from "node:path";
 
-const args = { tokens: [], ds: [], app: [], md: false, max: 15, icons: [16, 20] };
+// --- Arguments and config.
+const cli = { tokens: [], ds: [], app: [] };
+const args = { tokens: [], ds: [], app: [], md: false, max: 15, icons: [16, 20], strict: false, tailwind: undefined, config: null };
 {
   let k = null;
   for (const a of process.argv.slice(2)) {
     if (a === "--md") { args.md = true; k = null; }
-    else if (a === "--max") k = "max";
-    else if (a === "--icons") k = "icons";
+    else if (a === "--strict") { args.strict = true; k = null; }
+    else if (a === "--tailwind") { args.tailwind = true; k = null; }
+    else if (a === "--no-tailwind") { args.tailwind = false; k = null; }
+    else if (a === "--max" || a === "--icons" || a === "--config") k = a.slice(2);
     else if (a.startsWith("--")) k = a.slice(2);
     else if (k === "max") { args.max = +a; k = null; }
     else if (k === "icons") { args.icons = a.split(",").map(Number); k = null; }
-    else if (k && Array.isArray(args[k])) args[k].push(path.resolve(a));
+    else if (k === "config") { args.config = path.resolve(a); k = null; }
+    else if (k && Array.isArray(cli[k])) cli[k].push(path.resolve(a));
   }
 }
+let source = "command line";
+const cfgPath = args.config || (fs.existsSync("ds.config.json") ? path.resolve("ds.config.json") : null);
+if (cfgPath) {
+  let cfg;
+  try { cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8")); }
+  catch (e) { console.error(`Cannot read ${cfgPath}: ${e.message}`); process.exit(2); }
+  const base = path.dirname(cfgPath);
+  for (const k of ["tokens", "ds", "app"]) if (Array.isArray(cfg[k])) args[k] = cfg[k].map((p) => path.resolve(base, p));
+  if (Array.isArray(cfg.icons)) args.icons = cfg.icons.map(Number);
+  if (typeof cfg.tailwind === "boolean" && args.tailwind === undefined) args.tailwind = cfg.tailwind;
+  source = path.relative(process.cwd(), cfgPath) || cfgPath;
+}
+if (!cfgPath && fs.existsSync("components.json")) {
+  // shadcn project: tokens = the Tailwind CSS file, DS = components/ui, app = the source folders.
+  // Only fills what the command line did not give.
+  try {
+    const c = JSON.parse(fs.readFileSync("components.json", "utf8"));
+    const css = c.tailwind?.css;
+    if (css && fs.existsSync(css)) args.tokens = [path.resolve(css)];
+    const ui = (c.aliases?.ui || (c.aliases?.components ? c.aliases.components + "/ui" : "@/components/ui"));
+    // @/ (React, Vue), $lib/ (SvelteKit), ~/ (Nuxt) aliases.
+    const uiDir = [ui.replace(/^[@~]\//, "src/"), ui.replace(/^[@~]\//, ""), ui.replace(/^\$lib\//, "src/lib/")].find((p) => !/^[@~$]/.test(p) && fs.existsSync(p));
+    if (uiDir) args.ds = [path.resolve(uiDir)];
+    args.app = ["src", "app", "pages", "components"].filter((p) => fs.existsSync(p)).map((p) => path.resolve(p));
+    source = "components.json (shadcn)";
+  } catch { /* fall through to usage */ }
+}
+for (const k of ["tokens", "ds", "app"]) if (cli[k].length) { args[k] = cli[k]; if (source !== "command line") source = source.replace(/( \+ command line)?$/, " + command line"); }
 if (!args.ds.length && !args.app.length) {
-  console.error("Usage : node audit.mjs --tokens <css...> --ds <css...> --app <dossiers...> [--md] [--max N]");
+  console.error("Usage: node audit.mjs --tokens <css...> --ds <files or folders...> --app <folders...> [--md] [--max N] [--strict]\n       or a ds.config.json in the current folder.");
   process.exit(2);
 }
+if (args.tailwind === undefined) {
+  // Nearest package.json: next to the config, the token files, the app folders, then the current folder.
+  const near = (start) => { let d = start; for (;;) { const f = path.join(d, "package.json"); if (fs.existsSync(f)) return f; const up = path.dirname(d); if (up === d) return null; d = up; } };
+  const starts = [cfgPath && path.dirname(cfgPath), ...args.tokens.map(path.dirname), ...args.app, process.cwd()].filter(Boolean);
+  const pkgs = [...new Set(starts.map(near).filter(Boolean))];
+  const hasTw = (f) => { try { const p = JSON.parse(fs.readFileSync(f, "utf8")); return Object.keys({ ...p.dependencies, ...p.devDependencies }).some((d) => d === "tailwindcss" || d.startsWith("@tailwindcss/")); } catch { return false; } };
+  args.tailwind = pkgs.some(hasTw)
+    || args.tokens.some((f) => fs.existsSync(f) && fs.statSync(f).isFile() && /@import\s+["']tailwindcss|@tailwind\s+(base|components|utilities)/.test(fs.readFileSync(f, "utf8")));
+}
 
-const SKIP = /(^|\/)(node_modules|dist|build|\.git|_archive|\.wrangler)(\/|$)/;
-function walk(p, out = []) {
-  if (SKIP.test(p) || !fs.existsSync(p)) return out;
+const SKIP = /(^|\/)(node_modules|dist|build|\.git|_archive|\.wrangler|\.next|\.svelte-kit|\.nuxt|coverage)(\/|$)/;
+// SKIP is tested below the given root only: a project inside a folder named "build" is still read.
+function walk(p, out = [], root = p) {
+  if ((p !== root && SKIP.test(path.relative(root, p))) || !fs.existsSync(p)) return out;
   const st = fs.statSync(p);
   if (st.isFile()) out.push(p);
-  else for (const f of fs.readdirSync(p)) walk(path.join(p, f), out);
+  else for (const f of fs.readdirSync(p)) walk(path.join(p, f), out, root);
   return out;
 }
-const appFiles = [...new Set(args.app.flatMap((d) => walk(d)))];
+const CODE = /\.(tsx|jsx|ts|js|vue|svelte|html)$/;
+const SFC = /\.(vue|svelte)$/;
 const tokenSet = new Set(args.tokens);
-const dsSet = new Set(args.ds);
-const appCss = appFiles.filter((f) => f.endsWith(".css") && !tokenSet.has(f) && !dsSet.has(f));
-const appCode = appFiles.filter((f) => /\.(tsx|jsx|ts|js|vue|svelte|html)$/.test(f));
+const dsFiles = [...new Set(args.ds.flatMap((d) => walk(d)))];
+const dsSet = new Set(dsFiles);
+const dsCss = dsFiles.filter((f) => f.endsWith(".css"));
+const appFiles = [...new Set(args.app.flatMap((d) => walk(d)))].filter((f) => !dsSet.has(f));
+const appCss = appFiles.filter((f) => f.endsWith(".css") && !tokenSet.has(f));
+const appCode = appFiles.filter((f) => CODE.test(f));
 const rel = (f) => path.relative(process.cwd(), f);
 
-// --- Lecture CSS : sélecteurs, déclarations, @media, avec numéro de ligne.
-function parseCss(file) {
-  const src = fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
-  const decls = [], medias = [], selectors = [];
+// --- CSS reading: selectors, declarations, @media, with line numbers.
+function parseCss(text) {
+  const src = text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+  const decls = [], medias = [], selectors = [], utilities = [];
   const stack = [];
   let buf = "", line = 1, bufLine = 1;
   for (const ch of src) {
@@ -54,12 +107,13 @@ function parseCss(file) {
       const sel = buf.trim();
       stack.push(sel);
       if (sel.startsWith("@media")) medias.push({ q: sel.replace(/\s+/g, " "), line: bufLine });
+      else if (sel.startsWith("@utility")) utilities.push(sel.split(/\s+/)[1]);
       else if (!sel.startsWith("@")) selectors.push({ sel, line: bufLine });
       buf = ""; bufLine = line;
     } else if (ch === "}" || ch === ";") {
       const d = buf.trim();
       const m = d.match(/^([\w-]+)\s*:\s*([\s\S]+)$/);
-      if (m && stack.length) decls.push({ prop: m[1], value: m[2].trim(), sel: stack.filter((s) => !s.startsWith("@")).at(-1) || "", line: bufLine });
+      if (m && stack.length) decls.push({ prop: m[1], value: m[2].trim(), sel: stack.filter((s) => !s.startsWith("@")).at(-1) || "", at: stack.filter((s) => s.startsWith("@")).at(-1) || "", line: bufLine });
       if (ch === "}") stack.pop();
       buf = ""; bufLine = line;
     } else {
@@ -68,35 +122,50 @@ function parseCss(file) {
     }
     if (ch === "\n") line++;
   }
-  return { decls, medias, selectors };
+  return { decls, medias, selectors, utilities };
+}
+// Vue / Svelte: only the <style> blocks, other lines blanked to keep line numbers.
+function sfcStyle(src) {
+  if (!/<style\b/.test(src)) return null;
+  let out = "", last = 0;
+  for (const m of src.matchAll(/(<style\b[^>]*>)([\s\S]*?)<\/style>/g)) {
+    const start = m.index + m[1].length;
+    out += src.slice(last, start).replace(/[^\n]/g, " ") + m[2];
+    last = start + m[2].length;
+  }
+  return out + src.slice(last).replace(/[^\n]/g, " ");
 }
 
-const cssFiles = [...args.tokens, ...args.ds, ...appCss];
-const parsed = Object.fromEntries(cssFiles.filter((f) => fs.existsSync(f)).map((f) => [f, parseCss(f)]));
+const sfcFiles = appCode.filter((f) => SFC.test(f));
+const parsed = {};
+for (const f of [...args.tokens, ...dsCss, ...appCss]) if (fs.existsSync(f) && fs.statSync(f).isFile()) parsed[f] = parseCss(fs.readFileSync(f, "utf8"));
+const sfcStyled = [];
+for (const f of sfcFiles) { const s = sfcStyle(fs.readFileSync(f, "utf8")); if (s) { parsed[f] = parseCss(s); sfcStyled.push(f); } }
 
-// --- Valeurs brutes (hors fichiers de tokens, hors définition de token).
+// --- Raw values (outside token files and token definitions).
 const stripVars = (v) => { let s = v, p; do { p = s; s = s.replace(/var\(--[\w-]+(,[^()]*)?\)/g, "T"); } while (s !== p); return s; };
 function rawKinds(prop, value) {
   const v = stripVars(value), out = [];
   for (const m of v.matchAll(/(?<![\w.-])(\d*\.?\d+)px\b/g)) if (+m[1] !== 0) out.push(m[0]);
   for (const m of v.matchAll(/#[0-9a-fA-F]{3,8}\b/g)) out.push(m[0]);
   for (const m of v.matchAll(/\b(oklch|rgba?|hsla?|lab|lch)\(\s*(?!from)[\d.]/g)) out.push(m[1] + "()");
-  if (/^font-weight$/.test(prop) && /^\d+$/.test(v)) out.push("graisse " + v);
-  if (/^(line-height)$/.test(prop) && /^\d*\.?\d+$/.test(v)) out.push("interligne " + v);
-  if (/^(letter-spacing)$/.test(prop) && /em\b/.test(v)) out.push("espacement " + v);
+  if (/^font-weight$/.test(prop) && /^\d+$/.test(v)) out.push("weight " + v);
+  if (/^(line-height)$/.test(prop) && /^\d*\.?\d+$/.test(v)) out.push("line-height " + v);
+  if (/^(letter-spacing)$/.test(prop) && /em\b/.test(v)) out.push("letter-spacing " + v);
   if (/^z-index$/.test(prop) && /^\d+$/.test(v)) out.push("z-index " + v);
   for (const m of v.matchAll(/(?<![\w.-])\d+ms\b/g)) out.push(m[0]);
   return out;
 }
 const raw = []; // {file,line,prop,kind}
 const tokenDefs = new Map(); // name -> [{file,sel,value,line}]
-const breakpoints = new Map(); // valeur -> count
-let important = [];
+const breakpoints = new Map(); // value -> count
+const important = [];
+const isRootDef = (d) => /:root|^html|^body|\[data-/.test(d.sel) || (d.sel === "" && /^@theme\b/.test(d.at));
 for (const [file, p] of Object.entries(parsed)) {
   for (const d of p.decls) {
     if (d.prop.startsWith("--")) {
       if (!tokenDefs.has(d.prop)) tokenDefs.set(d.prop, []);
-      tokenDefs.get(d.prop).push({ file, sel: d.sel, value: d.value, line: d.line });
+      tokenDefs.get(d.prop).push({ file, sel: d.sel, at: d.at, value: d.value, line: d.line });
       continue;
     }
     if (/!important/.test(d.value)) important.push({ file, line: d.line });
@@ -104,7 +173,7 @@ for (const [file, p] of Object.entries(parsed)) {
     for (const k of rawKinds(d.prop, d.value)) raw.push({ file, line: d.line, prop: d.prop, kind: k });
   }
   for (const m of p.medias) for (const b of m.q.matchAll(/(min|max)-width:\s*([\d.]+(px|rem|em))/g)) {
-    // min-width 861px et max-width 860px = un seul seuil (860).
+    // min-width 861px and max-width 860px = one breakpoint (860).
     const px = parseFloat(b[2]) * (/px/.test(b[3]) ? 1 : 16), key = String(b[1] === "min" && px % 10 === 1 ? px - 1 : px);
     breakpoints.set(key, (breakpoints.get(key) || 0) + 1);
   }
@@ -112,12 +181,12 @@ for (const [file, p] of Object.entries(parsed)) {
 const hairline = raw.filter((r) => r.kind === "1px" && /border|outline|inset|shadow/.test(r.prop));
 const rawReal = raw.filter((r) => !hairline.includes(r));
 
-// --- Tokens définis à plusieurs endroits ou hors fichiers de tokens.
-const modeKey = (sel) => (/dark/.test(sel) ? "sombre" : "clair/base");
+// --- Tokens defined in several places or outside token files.
+const modeKey = (sel) => (/dark/.test(sel) ? "dark" : "light/base");
 const dupTokens = [], outsideTokens = [];
 for (const [name, defs] of tokenDefs) {
   const files = [...new Set(defs.map((d) => d.file))];
-  const rootDefs = defs.filter((d) => /:root|^html|^body|\[data-/.test(d.sel));
+  const rootDefs = defs.filter(isRootDef);
   const byMode = {};
   for (const d of rootDefs) (byMode[modeKey(d.sel)] ||= []).push(d);
   for (const [mode, ds] of Object.entries(byMode)) {
@@ -128,105 +197,229 @@ for (const [name, defs] of tokenDefs) {
   if (args.tokens.length && rootDefs.some((d) => !tokenSet.has(d.file))) outsideTokens.push({ name, files: files.filter((f) => !tokenSet.has(f)) });
 }
 
-// --- Classes : définies par le DS, définies par l'app, utilisées dans le code.
-const classesIn = (files) => new Set(files.flatMap((f) => (parsed[f]?.selectors || []).flatMap((s) => [...s.sel.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]))));
-const dsClasses = classesIn([...args.tokens, ...args.ds].filter((f) => parsed[f]));
-const appClasses = classesIn(appCss);
-// Chaînes de classes d'une ligne : class="…" ou className={…} (accolades équilibrées, seulement les littéraux, ${…} retirés).
+// --- Classes: defined by the DS, defined by the app, used in the code.
+const classesIn = (files) => new Set(files.flatMap((f) => [
+  ...(parsed[f]?.selectors || []).flatMap((s) => [...s.sel.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1])),
+  ...(parsed[f]?.utilities || []),
+]));
+const dsClasses = classesIn([...args.tokens, ...dsCss].filter((f) => parsed[f]));
+const appClasses = classesIn([...appCss, ...sfcStyled]);
+
+// Tailwind: variants (hover:, data-[state=open]:, [&_svg]:, has-[>svg]:) are split off; only the utility counts.
+const TW_ROOTS = "p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|space|gap|w|h|size|min|max|inset|top|right|bottom|left|start|end|z|order|col|row|grid|auto|flex|basis|grow|shrink|items|justify|self|content|place|text|font|leading|tracking|line|whitespace|break|wrap|hyphens|indent|align|list|decoration|underline|overline|bg|from|via|to|border|rounded|divide|outline|ring|shadow|drop|opacity|mix|blur|brightness|contrast|grayscale|hue|invert|saturate|sepia|backdrop|transition|duration|ease|delay|animate|scale|rotate|translate|skew|origin|perspective|transform|cursor|caret|accent|pointer|select|resize|scroll|snap|touch|will|appearance|fill|stroke|object|overflow|overscroll|aspect|columns|box|float|clear|isolation|isolate|visible|invisible|collapse|table|caption|field|forced|mask|sr|not|truncate|container|hidden|block|inline|contents|flow|absolute|relative|fixed|sticky|static|italic|uppercase|lowercase|capitalize|normal|antialiased|subpixel|tabular|lining|proportional|slashed|diagonal|ordinal|stacked|oldstyle|group|peer|dark|backface|scheme|bg-linear|bg-radial|bg-conic|inset-ring|inset-shadow|text-shadow|outline-hidden|wrap-break-word";
+const TW_KNOWN = new RegExp(`^(${TW_ROOTS})(-|$)`);
+const TW_PALETTE = /^(bg|text|border(-[trblxyse])?|ring|ring-offset|outline|fill|stroke|from|via|to|decoration|divide|shadow|inset-shadow|drop-shadow|accent|caret|placeholder)-((slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|mauve|olive|mist|taupe)-\d{2,3}|black|white)(\/[\w.[\]]+)?$/;
+const RAW_IN_VALUE = /(?<![\w-])-?\d*\.?\d+(px|rem|em|vh|vw|vmin|vmax|dvh|svh|ch|deg|ms|s)\b|\d%|#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab|lab|lch)\(|^-?\d*\.?\d+$/;
+function splitVariants(c) {
+  const parts = []; let d = 0, cur = "";
+  for (const ch of c) {
+    if (ch === "[" || ch === "(") d++;
+    else if (ch === "]" || ch === ")") d--;
+    if (ch === ":" && d === 0) { parts.push(cur); cur = ""; } else cur += ch;
+  }
+  parts.push(cur);
+  return parts;
+}
+const twUtility = (c) => splitVariants(c).at(-1).replace(/^!|!$/g, "").replace(/^-/, "");
+function twArbitrary(u) {
+  // [mask-type:luminance] (arbitrary property) or w-[13px] (arbitrary value). w-(--x) = token, fine.
+  const m = u.match(/^\[([^\]:]+):(.+)\]$/) || u.match(/^[\w-]+?-\[(.+)\](\/.*)?$/);
+  if (!m) return null;
+  const v = (m.length === 3 && u.startsWith("[") ? m[2] : m[1]).replace(/var\(--[\w-]+\)/g, "T").replace(/_/g, " ");
+  return { raw: RAW_IN_VALUE.test(v) };
+}
+
+// Class strings on one line: class="..." or className={...} (balanced braces, literals only, ${...} removed).
 function classStrings(l) {
   const out = [];
-  for (const m of l.matchAll(/class(?:Name)?=/g)) {
+  for (const m of l.matchAll(/(:|v-bind:)?class(?:Name)?=/g)) {
     let i = m.index + m[0].length;
+    if (m[1]) { // Vue :class="{ active: x }" or :class="['a', b]": only quoted literals inside.
+      const q = l[i], j = l.indexOf(q, i + 1);
+      if (q === '"' && j > 0) out.push([...l.slice(i + 1, j).matchAll(/'([^']*)'/g)].map((x) => x[1]));
+      continue;
+    }
     if (l[i] === '"' || l[i] === "'") { const q = l[i], j = l.indexOf(q, i + 1); if (j > 0) out.push([l.slice(i + 1, j)]); continue; }
     if (l[i] !== "{") continue;
     let depth = 0, j = i;
     for (; j < l.length; j++) { if (l[j] === "{") depth++; else if (l[j] === "}" && --depth === 0) break; }
-    // Littéraux comparés (p.load === "busy") : des valeurs, pas des classes.
+    // Compared literals (p.load === "busy"): values, not classes.
     const expr = l.slice(i + 1, j).replace(/(===|!==|==|!=)\s*(["'])[^"']*\2/g, "$1 X").replace(/(["'])[^"']*\1\s*(===|!==|==|!=)/g, "X $2");
     const lits = [...expr.matchAll(/"([^"]*)"|'([^']*)'|`([^`]*)`/g)].map((x) => (x[1] ?? x[2] ?? x[3]).replace(/([\w-]*)\$\{([^}]*)\}/g, (_, pre, e) => " " + [...e.matchAll(/"([^"]*)"|'([^']*)'/g)].map((y) => y[1] ?? y[2]).filter(Boolean).map((v) => pre + v).join(" ") + " "));
     out.push(lits);
   }
   return out;
 }
-const used = new Map(); // classe -> [file:line]
-const inlineStyles = [], arbitrary = [], codeColors = [], icons = new Map(); // icons : taille -> [file:line]
+// Tailwind projects: class literals read over the whole file, so multi-line className={cn(...)}, cva(...) are seen.
+const CLASS_CTX = /(:|v-bind:)?\bclass(?:Name)?\s*=\s*|\b(?:cn|clsx|cx|cva|tv|twMerge|twJoin|classNames)\s*\(/g;
+function closing(src, i, open, close) { // index of the matching bracket, or -1
+  let d = 0;
+  for (let j = i; j < src.length && j < i + 8000; j++) { if (src[j] === open) d++; else if (src[j] === close && --d === 0) return j; }
+  return -1;
+}
+function twClassLiterals(src) {
+  const starts = [0]; for (let i = 0; i < src.length; i++) if (src[i] === "\n") starts.push(i + 1);
+  const lineOf = (o) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (starts[m] <= o) lo = m; else hi = m - 1; } return lo; };
+  const found = new Map(); // offset -> {s, line}
+  const add = (o, str) => { if (!found.has(o)) found.set(o, { s: str, line: lineOf(o) }); };
+  for (const m of src.matchAll(CLASS_CTX)) {
+    const i = m.index + m[0].length;
+    if (m[1]) { // Vue :class="{ active: x }" or :class="['a', b]": only quoted literals inside.
+      const j = src.indexOf('"', i + 1);
+      if (src[i] === '"' && j > 0) for (const x of src.slice(i + 1, j).matchAll(/'([^'\n]*)'/g)) add(i + 1 + x.index, x[1]);
+      continue;
+    }
+    const call = m[0].endsWith("(");
+    if (!call && (src[i] === '"' || src[i] === "'")) { const j = src.indexOf(src[i], i + 1); if (j > 0) add(i, src.slice(i + 1, j)); continue; }
+    const open = call ? "(" : src[i] === "{" ? "{" : null;
+    if (!open) continue;
+    const from = open === "(" ? i - 1 : i, j = closing(src, from, open, open === "(" ? ")" : "}");
+    if (j < 0) continue;
+    // Compared literals (p.load === "busy"): values, not classes. Blanked with the same length to keep offsets.
+    const expr = src.slice(from, j).replace(/\b(defaultVariants)\s*:\s*\{[^}]*\}/g, (x) => " ".repeat(x.length)).replace(/(===|!==|==|!=)\s*(["'])[^"'\n]*\2/g, (x) => " ".repeat(x.length)).replace(/(["'])[^"'\n]*\1\s*(===|!==|==|!=)/g, (x) => " ".repeat(x.length));
+    for (const x of expr.matchAll(/"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`/g)) {
+      const str = (x[1] ?? x[2] ?? x[3]).replace(/([\w-]*)\$\{([^}]*)\}/g, (_, pre, e) => " " + [...e.matchAll(/"([^"]*)"|'([^']*)'/g)].map((y) => y[1] ?? y[2]).filter(Boolean).map((v) => pre + v).join(" ") + " ");
+      add(from + x.index, str);
+    }
+  }
+  return [...found.values()];
+}
+const used = new Map(); // class -> [file:line]
+const inlineStyles = [], arbitrary = [], codeColors = [], icons = new Map(); // icons: size -> [file:line]
+const palette = [], sxRaw = [], codePx = [];
 for (const file of appCode) {
   const lines = fs.readFileSync(file, "utf8").split("\n");
-  let sample = false; // dans un exemple de code de la doc (<Code>{`…`})
+  const isComp = /\.(tsx|jsx|vue|svelte)$/.test(file);
+  let sample = false; // inside a code sample of the docs (<Code>{`...`})
+  let inStyle = false; // inside a Vue / Svelte <style> block (read as CSS above)
+  const skipped = new Set(); // lines of code samples and <style> blocks
   lines.forEach((l, i) => {
     const at = `${rel(file)}:${i + 1}`;
+    if (SFC.test(file)) {
+      if (inStyle) { skipped.add(i); if (/<\/style>/.test(l)) inStyle = false; return; }
+      if (/<style\b/.test(l)) { skipped.add(i); inStyle = !/<\/style>/.test(l); return; }
+    }
     const ticks = (l.replace(/\\`/g, "").match(/`/g) || []).length;
-    if (sample) { if (ticks % 2) sample = false; return; }
-    // exemple : <Code>{`, code={`, ou chaîne de plusieurs lignes qui commence comme du code (// , /*, <balise, import)
-    if (ticks % 2 && /<(Code|pre|code)\b[^>]*>\s*\{?\s*`|\bcode\s*[=:]\s*\{?\s*`|[=:(,]\s*`\s*(\/\/|\/\*|<[A-Za-z]|import\b)/.test(l)) { sample = true; return; }
+    if (sample) { skipped.add(i); if (ticks % 2) sample = false; return; }
+    // sample: <Code>{`, code={`, or a multi-line string that starts like code (// , /*, <tag, import)
+    if (ticks % 2 && /<(Code|pre|code)\b[^>]*>\s*\{?\s*`|\bcode\s*[=:]\s*\{?\s*`|[=:(,]\s*`\s*(\/\/|\/\*|<[A-Za-z]|import\b)/.test(l)) { skipped.add(i); sample = true; return; }
     for (const m of l.matchAll(/\bsize=\{?["']?(\d+(?:\.\d+)?)["']?\}?/g)) { const n = +m[1]; if (!icons.has(n)) icons.set(n, []); icons.get(n).push(at); }
-    for (const strs of classStrings(l)) for (const s of strs) for (const c of s.split(/\s+/)) {
+    if (!args.tailwind) for (const strs of classStrings(l)) for (const s of strs) for (const c of s.split(/\s+/)) {
       if (!c || c.includes("$") || c.endsWith("-") || /^[a-z_]\w*\.[a-z_]/i.test(c) || !/^-?[_a-zA-Z][\w:/.[\]#%-]*$/.test(c)) continue;
-      if (/\[[^\]]+\]/.test(c)) arbitrary.push({ c, at });
+      if (/\[[^\]]+\]/.test(c)) arbitrary.push({ c, at, raw: true });
       if (!used.has(c)) used.set(c, []);
       used.get(c).push(at);
     }
-    if (/\bstyle=\{\{|\bstyle="/.test(l.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) { // style= cité dans un texte de doc : ignoré
+    const noStrings = l.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+    if (/\bstyle=\{\{|\bstyle="/.test(noStrings)) { // style= quoted inside a doc text: ignored
       const body = (l.match(/style=\{\{(.*?)\}\}/) || l.match(/style="([^"]*)"/) || [, l])[1];
       const bad = /(font|color|background|margin|padding|gap|border|radius|shadow)/i.test(body.replace(/"--[\w-]+"\s*:/g, ""));
       inlineStyles.push({ at, bad, body: body.trim().slice(0, 90) });
     }
-    if (/\.(tsx|jsx|vue|svelte)$/.test(file)) for (const m of l.matchAll(/["'`](#[0-9a-fA-F]{3,8}|(?:oklch|rgba?|hsla?)\([^)]*\))["'`]/g)) codeColors.push({ at, v: m[1] });
+    if (/\bsx=\{\{/.test(noStrings)) { // MUI / Chakra / Theme UI: theme values fine, raw values not
+      const body = (l.match(/sx=\{\{(.*?)\}\}/) || [, l])[1];
+      if (/#[0-9a-fA-F]{3,8}\b|\d+px\b|\b(rgba?|hsla?|oklch)\(/.test(body)) sxRaw.push({ at, body: body.trim().slice(0, 90) });
+    }
+    if (isComp) {
+      for (const m of l.matchAll(/(?<!\b(?:href|to|id|hash|path|link|url|anchor)\s*[=:]\s*\{?\s*)["'`](#[0-9a-fA-F]{3,8}|(?:oklch|rgba?|hsla?)\([^)]*\))["'`]/gi)) if (/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$|\(/i.test(m[1])) codeColors.push({ at, v: m[1] });
+      for (const m of l.matchAll(/["'`](-?\d*\.?\d+px)["'`]/g)) if (!/^-?0?\.?0+px$/.test(m[1])) codePx.push({ at, v: m[1] });
+    }
   });
+  if (args.tailwind) for (const { s, line } of twClassLiterals(lines.join("\n"))) {
+    if (skipped.has(line)) continue;
+    const at = `${rel(file)}:${line + 1}`;
+    for (const c of s.split(/\s+/)) {
+      if (!c || c.includes("$") || c.endsWith("-") || /^[a-z_]\w*\.[a-z_]/i.test(c) || !/^[-!*@\w[]/.test(c)) continue;
+      const u = twUtility(c);
+      if (!u) continue;
+      const arb = twArbitrary(u);
+      if (arb) arbitrary.push({ c, at, raw: arb.raw });
+      if (TW_PALETTE.test(u)) palette.push({ c, at });
+      const name = u.replace(/\/[\w.[\]]+$/, "");
+      if (!dsClasses.has(name) && !appClasses.has(name) && (TW_KNOWN.test(name) || arb || /^[\w-]+-\(--[\w-]+\)$/.test(name))) continue; // known Tailwind utility
+      if (!used.has(name)) used.set(name, []);
+      used.get(name).push(at);
+    }
+  }
 }
 const notDs = [...used.entries()].filter(([c]) => !dsClasses.has(c));
 const maison = notDs.filter(([c]) => appClasses.has(c));
-const inconnues = notDs.filter(([c]) => !appClasses.has(c));
+const unknown = notDs.filter(([c]) => !appClasses.has(c));
+const arbitraryRaw = arbitrary.filter((a) => a.raw);
+const offIcons = [...icons.keys()].filter((n) => !args.icons.includes(n));
 
-// --- Échelles : valeurs distinctes par propriété (DS + app, hors tokens).
+// --- Scales: distinct values per property (DS + app, outside tokens).
 const scale = (re) => { const m = new Map(); for (const r of rawReal) if (re.test(r.prop)) m.set(r.kind, (m.get(r.kind) || 0) + 1); return [...m.entries()].sort((a, b) => b[1] - a[1]); };
 
-// --- Sortie.
+// --- Blocking = a dev will ship something other than the DS: hardcoded values, duplicate tokens,
+//     arbitrary values with a raw value, colors written in code. "Review" never blocks.
+const blocking = rawReal.length + dupTokens.length + arbitraryRaw.length + codeColors.length;
+
+// --- Output.
 const top = (arr, n = args.max) => arr.slice(0, n);
 const byFile = (arr) => { const m = new Map(); for (const r of arr) m.set(rel(r.file), (m.get(rel(r.file)) || 0) + 1); return [...m.entries()].sort((a, b) => b[1] - a[1]); };
+const sev = (n, s) => (n ? s : "ok");
 const rows = [
-  ["Valeurs brutes hors tokens (DS + app)", rawReal.length, rawReal.length ? "dette" : "ok"],
-  ["  dont couleurs", rawReal.filter((r) => /#|\(\)/.test(r.kind)).length, ""],
-  ["Bordures 1px (tolérées, à passer en token)", hairline.length, "détail"],
-  ["Tokens redéfinis dans 2 fichiers, valeurs différentes", dupTokens.length, dupTokens.length ? "bloquant" : "ok"],
-  ["Tokens définis hors fichiers de tokens", args.tokens.length ? outsideTokens.length : "n/a", outsideTokens.length ? "dette" : "ok"],
-  ["Seuils d'écran distincts (viser ≤ 3)", breakpoints.size, breakpoints.size > 4 ? "dette" : "ok"],
-  ["Classes maison utilisées (CSS de l'app)", maison.length, maison.length ? "dette" : "ok"],
-  ["Classes utilisées introuvables dans le DS ni l'app", inconnues.length, inconnues.length ? "à voir" : "ok"],
-  ["style= dans le code", inlineStyles.length, ""],
-  ["  dont style visuel (police, couleur, marge…)", inlineStyles.filter((s) => s.bad).length, inlineStyles.some((s) => s.bad) ? "dette" : "ok"],
-  ["Valeurs arbitraires Tailwind", arbitrary.length, arbitrary.length ? "dette" : "ok"],
-  ["Couleurs écrites dans le code (tsx/jsx)", codeColors.length, codeColors.length ? "dette" : "ok"],
-  ["Tailles d'icônes hors échelle (" + args.icons.join(", ") + " px)", [...icons.keys()].filter((n) => !args.icons.includes(n)).length, [...icons.keys()].some((n) => !args.icons.includes(n)) ? "dette" : "ok"],
-  ["!important", important.length, important.length ? "détail" : "ok"],
+  ["Hardcoded values outside tokens (DS + app)", rawReal.length, sev(rawReal.length, "blocking")],
+  ["  of which colors", rawReal.filter((r) => /#|\(\)/.test(r.kind)).length, ""],
+  ["1px borders (tolerated, move to a token)", hairline.length, "minor"],
+  ["Tokens redefined in 2 files with different values", dupTokens.length, sev(dupTokens.length, "blocking")],
+  ["Tokens defined outside token files", args.tokens.length ? outsideTokens.length : "n/a", outsideTokens.length ? "debt" : "ok"],
+  ["Distinct breakpoints (aim for 3 or fewer)", breakpoints.size, breakpoints.size > 4 ? "debt" : "ok"],
+  ["One-off classes used (app CSS)", maison.length, sev(maison.length, "debt")],
+  ["Classes used but found in neither DS nor app", unknown.length, sev(unknown.length, "review")],
+  ["style= in code", inlineStyles.length, ""],
+  ["  of which visual (font, color, margin...)", inlineStyles.filter((s) => s.bad).length, inlineStyles.some((s) => s.bad) ? "debt" : "ok"],
+  ["Tailwind arbitrary values", arbitrary.length, arbitrary.length > arbitraryRaw.length ? "review" : arbitrary.length ? "" : "ok"],
+  ["  of which hardcoded (w-[13px], bg-[#fff])", arbitraryRaw.length, sev(arbitraryRaw.length, "blocking")],
+  ["Colors written in code (tsx/jsx/vue/svelte)", codeColors.length, sev(codeColors.length, "blocking")],
+  ["Icon sizes off the scale (" + args.icons.join(", ") + " px)", offIcons.length, sev(offIcons.length, "debt")],
+  ["!important", important.length, sev(important.length, "minor")],
+];
+const extra = [
+  ["Tailwind palette colors in screens (bg-blue-500: use a role token)", args.tailwind ? palette.length : "n/a", sev(palette.length, "debt")],
+  ["sx= with hardcoded values (component library)", sxRaw.length, sev(sxRaw.length, "debt")],
+  ["px written in code (\"13px\")", codePx.length, sev(codePx.length, "review")],
+  ["Vue / Svelte files with a <style> block (read as app CSS)", sfcStyled.length, ""],
 ];
 
 const out = [];
 const h = (t) => out.push(args.md ? `\n## ${t}` : `\n== ${t}`);
 const li = (t) => out.push(args.md ? `- ${t}` : `  ${t}`);
-out.push(args.md ? "# Audit design system" : "AUDIT DESIGN SYSTEM");
-out.push(`Fichiers : ${args.tokens.length} tokens, ${args.ds.length} DS, ${appCss.length} CSS app, ${appCode.length} code`);
-h("Résumé");
-if (args.md) { out.push("| Contrôle | Nombre | Gravité |", "|---|---|---|"); for (const r of rows) out.push(`| ${r[0].trim()} | ${r[1]} | ${r[2]} |`); }
-else for (const r of rows) out.push(`  ${String(r[1]).padStart(5)}  ${r[0]}${r[2] ? "  [" + r[2] + "]" : ""}`);
+const table = (rs) => {
+  if (args.md) { out.push("| Check | Count | Severity |", "|---|---|---|"); for (const r of rs) out.push(`| ${r[0].trim()} | ${r[1]} | ${r[2]} |`); }
+  else for (const r of rs) out.push(`  ${String(r[1]).padStart(5)}  ${r[0]}${r[2] ? "  [" + r[2] + "]" : ""}`);
+};
+out.push(args.md ? "# Design system audit" : "DESIGN SYSTEM AUDIT");
+out.push(`Files: ${args.tokens.length} tokens, ${dsFiles.length} DS, ${appCss.length} app CSS, ${appCode.length} code. Paths from: ${source}. Tailwind: ${args.tailwind ? "yes" : "no"}.`);
+h("Summary");
+table(rows);
+h("Stack-aware checks");
+table(extra);
 
-if (dupTokens.length) { h("Tokens redéfinis (une seule source attendue)"); for (const t of top(dupTokens)) li(`${t.name} (${t.mode}) : ` + t.defs.map((d) => `${rel(d.file)}:${d.line} = ${d.value}`).join(" | ")); }
+if (dupTokens.length) { h("Redefined tokens (one source expected)"); for (const t of top(dupTokens)) li(`${t.name} (${t.mode}): ` + t.defs.map((d) => `${rel(d.file)}:${d.line} = ${d.value}`).join(" | ")); }
 if (rawReal.length) {
-  h("Valeurs brutes par fichier"); for (const [f, n] of byFile(rawReal)) li(`${f} : ${n}`);
-  h("Échelles réelles (valeur : nombre)");
-  li("tailles px (font-size) : " + scale(/^font-size$|^font$/).map(([k, n]) => `${k}:${n}`).join(" ") || "-");
-  li("rayons : " + scale(/radius/).map(([k, n]) => `${k}:${n}`).join(" "));
-  li("dimensions (width/height/max/min) : " + top(scale(/width|height/), 20).map(([k, n]) => `${k}:${n}`).join(" "));
-  li("couleurs : " + scale(/color|background|fill|stroke|shadow|border|outline/).filter(([k]) => /#|\(\)/.test(k)).map(([k, n]) => `${k}:${n}`).join(" "));
-  li("autres : " + scale(/weight|line-height|letter|z-index|transition|animation/).map(([k, n]) => `${k}:${n}`).join(" "));
-  h(`Exemples (${Math.min(args.max, rawReal.length)} premiers)`); for (const r of top(rawReal)) li(`${rel(r.file)}:${r.line}  ${r.prop}  ${r.kind}`);
+  h("Hardcoded values per file"); for (const [f, n] of byFile(rawReal)) li(`${f}: ${n}`);
+  h("Actual scales (value: count)");
+  li("font sizes px: " + (scale(/^font-size$|^font$/).map(([k, n]) => `${k}:${n}`).join(" ") || "-"));
+  li("radii: " + scale(/radius/).map(([k, n]) => `${k}:${n}`).join(" "));
+  li("dimensions (width/height/max/min): " + top(scale(/width|height/), 20).map(([k, n]) => `${k}:${n}`).join(" "));
+  li("colors: " + scale(/color|background|fill|stroke|shadow|border|outline/).filter(([k]) => /#|\(\)/.test(k)).map(([k, n]) => `${k}:${n}`).join(" "));
+  li("other: " + scale(/weight|line-height|letter|z-index|transition|animation/).map(([k, n]) => `${k}:${n}`).join(" "));
+  h(`Examples (first ${Math.min(args.max, rawReal.length)})`); for (const r of top(rawReal)) li(`${rel(r.file)}:${r.line}  ${r.prop}  ${r.kind}`);
 }
-if (breakpoints.size) { h("Seuils d'écran (px, min N+1 compté avec N)"); li([...breakpoints.entries()].sort((a, b) => a[0] - b[0]).map(([k, n]) => `${k} ×${n}`).join(" · ")); }
-if (args.tokens.length && outsideTokens.length) { h("Tokens définis hors fichiers de tokens"); for (const t of top(outsideTokens, 40)) li(`${t.name} : ${t.files.map(rel).join(", ")}`); }
-if (maison.length) { h("Classes maison"); for (const [c, at] of top(maison, 40)) li(`.${c} ×${at.length} (${at[0]})`); }
-if (inconnues.length) { h("Classes introuvables (Tailwind, faute de frappe, ou CSS non fourni)"); for (const [c, at] of top(inconnues, 40)) li(`${c} ×${at.length} (${at[0]})`); }
-if (inlineStyles.length) { h("style= dans le code"); for (const s of top(inlineStyles, 30)) li(`${s.bad ? "DÉFAUT " : ""}${s.at}  ${s.body}`); }
-if (icons.size) { h("Tailles d'icônes (size=)"); for (const [n, at] of [...icons.entries()].sort((a, b) => b[1].length - a[1].length)) li(`${args.icons.includes(n) ? "" : "HORS ÉCHELLE "}${n} px ×${at.length} (${at[0]})`); }
-if (arbitrary.length) { h("Valeurs arbitraires Tailwind"); for (const a of top(arbitrary)) li(`${a.c}  ${a.at}`); }
-if (codeColors.length) { h("Couleurs dans le code"); for (const c of top(codeColors)) li(`${c.at}  ${c.v}`); }
+if (breakpoints.size) { h("Breakpoints (px, min N+1 counted with N)"); li([...breakpoints.entries()].sort((a, b) => a[0] - b[0]).map(([k, n]) => `${k} x${n}`).join(" · ")); }
+if (args.tokens.length && outsideTokens.length) { h("Tokens defined outside token files"); for (const t of top(outsideTokens, 40)) li(`${t.name}: ${t.files.map(rel).join(", ")}`); }
+if (maison.length) { h("One-off classes"); for (const [c, at] of top(maison, 40)) li(`.${c} x${at.length} (${at[0]})`); }
+if (unknown.length) { h(args.tailwind ? "Unknown classes (typo, or CSS not given)" : "Unknown classes (Tailwind, typo, or CSS not given)"); for (const [c, at] of top(unknown, 40)) li(`${c} x${at.length} (${at[0]})`); }
+if (inlineStyles.length) { h("style= in code"); for (const s of top(inlineStyles, 30)) li(`${s.bad ? "DEFECT " : ""}${s.at}  ${s.body}`); }
+if (icons.size) { h("Icon sizes (size=)"); for (const [n, at] of [...icons.entries()].sort((a, b) => b[1].length - a[1].length)) li(`${args.icons.includes(n) ? "" : "OFF SCALE "}${n} px x${at.length} (${at[0]})`); }
+if (arbitrary.length) { h("Tailwind arbitrary values"); for (const a of top([...arbitraryRaw, ...arbitrary.filter((x) => !x.raw)])) li(`${a.raw ? "HARDCODED " : ""}${a.c}  ${a.at}`); }
+if (codeColors.length) { h("Colors in code"); for (const c of top(codeColors)) li(`${c.at}  ${c.v}`); }
+if (palette.length) { h("Tailwind palette colors in screens"); for (const p of top(palette)) li(`${p.c}  ${p.at}`); }
+if (sxRaw.length) { h("sx= with hardcoded values"); for (const s of top(sxRaw)) li(`${s.at}  ${s.body}`); }
+if (codePx.length) { h("px in code"); for (const p of top(codePx)) li(`${p.at}  ${p.v}`); }
+h("Result");
+li(`${blocking} blocking defect(s).` + (args.strict ? (blocking ? " Exit 1 (--strict)." : " Exit 0.") : " Report only (exit 0); add --strict to fail on blocking defects."));
 console.log(out.join("\n"));
+process.exit(args.strict && blocking ? 1 : 0);
