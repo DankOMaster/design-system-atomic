@@ -24,6 +24,7 @@ Write a short table, measured value → what it says:
   - Names past `xl`: `2xl`, `3xl`, `display`.
   - Phone sizes (`summary.md` gives both): large steps shrink in ONE `@media` block inside the token file, never in screen CSS.
 - Letter spacing, content max width, section gap, border width: base tokens when the reference uses them (`--tracking-tight`, `--content-max`, `--space-section`, `--border-width`).
+- Body text: the step the reference uses for paragraphs (14 px = `sm`); set it on `body` and say so in DESIGN.md.
 - Spacing: base 4; keep the measured large steps (section gaps).
 - Radii 4 at most plus `--radius-full` for pills; shadows 3 at most.
 - Breakpoints: 3. Keep the measured ones nearest phone / tablet / desktop (about 640, 768, 1024) where the two screenshots show the layout really changes; unclear: the starter's.
@@ -40,7 +41,7 @@ Write a short table, measured value → what it says:
 ## 5. Change the brand (never skipped)
 Keep: scales, proportions, rhythm, kind of contrast, kind of type (serif, grotesque, mono).
 Change:
-- Brand color: a new hue (40° or more away on the OKLCH wheel) at about the same lightness and chroma, so the feel stays. Bands that carry the brand change hue the same way. Neutral site: keep the neutrals, the accent is the user's.
+- Brand color: a new hue (40° or more away on the OKLCH wheel) at about the same lightness and chroma, so the feel stays. Bands that carry the brand change hue the same way. Neutral site (black, white, grays only): `action` = its dark neutral (light theme) as on the site; the user's brand hue goes to `--color-brand`, used sparingly.
 - Logo, name, texts, photos, icons, illustrations: never reused. Placeholders, or the user's own.
 - Fonts: check the license on the foundry's page.
   - Free (SIL Open Font License, Google Fonts): may stay, unless it is the brand's signature font (custom, display, the logo's letters).
