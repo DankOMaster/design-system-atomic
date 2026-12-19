@@ -14,15 +14,23 @@
 // --ignore : files or folders left out of the audit (DS docs, inspiration or mockup pages, generated files).
 // --icons  : allowed icon sizes in px (default 16,20).
 // --strict : exit 1 when a blocking defect is found. Default: report only, exit 0.
+// --md     : markdown report.   --max N : examples shown per defect (default 15).
+// --tailwind / --no-tailwind : force Tailwind mode (default: detected from package.json).
 // --built  : a deployed site, no source (pages saved as .html + their CSS). Rules repeated in every page
 //            are read once, tokens are wherever :root defines them, DS vs screen checks are left out.
 // Code samples in docs (<Code>{`...`}, <pre>, code={`...`} over several lines) are ignored.
+// --help   : this text.
 // No dependencies. Read only.
 import fs from "node:fs";
 import path from "node:path";
 
 // --- Arguments and config.
 const cli = { tokens: [], ds: [], app: [], ignore: [], themes: [] };
+if (process.argv.some((a) => a === "--help" || a === "-h")) {
+  // The header comment is the help: one place to keep up to date.
+  const head = fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1).join("\n").match(/^(\/\/.*\n)+/)[0].trimEnd().split("\n").map((l) => l.replace(/^\/\/ ?/, ""));
+  console.log(head.join("\n")); process.exit(0);
+}
 const args = { tokens: [], ds: [], app: [], ignore: [], themes: [], md: false, max: 15, icons: [16, 20], strict: false, tailwind: undefined, config: null, built: false };
 {
   let k = null;
@@ -77,7 +85,7 @@ for (const k of ["tokens", "ds", "app"]) if (cli[k].length) { args[k] = cli[k]; 
   if (missing.length) { console.error(`Path(s) not found (paths in ds.config.json are relative to that file):\n  ${missing.join("\n  ")}`); process.exit(2); }
 }
 if (!args.ds.length && !args.app.length) {
-  console.error("Usage: node audit.mjs --tokens <css...> --ds <files or folders...> --app <folders...> [--md] [--max N] [--strict]\n       or a ds.config.json in the current folder.");
+  console.error("Usage: node audit.mjs --tokens <css...> --ds <files or folders...> --app <folders...> [--md] [--max N] [--strict]\n       or a ds.config.json in the current folder. --help for every option.");
   process.exit(2);
 }
 if (args.tailwind === undefined) {
@@ -525,6 +533,7 @@ for (const file of appCode) {
       if (!u) continue;
       const arb = twArbitrary(u);
       if (arb) arbitrary.push({ c, at, raw: arb.raw });
+      if (/^!|!$/.test(splitVariants(c).at(-1))) important.push({ file, line: line + 1 }); // Tailwind important: !bg-x (v3) or bg-x! (v4)
       if (TW_PALETTE.test(u)) { palette.push({ c, at }); const v = splitVariants(c).slice(0, -1).join(":"); const k = u.match(/^[a-z]+(?:-offset)?/)[0]; (v === "dark" ? darkOf : v === "" ? lightOf : {})[k] = u; }
       checkClosed(c, u, at);
       const name = u.replace(/\/[\w.[\]]+$/, "");

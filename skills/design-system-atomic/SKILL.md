@@ -1,6 +1,6 @@
 ---
 name: design-system-atomic
-description: Create, audit, extend or hand off a web project's design system so 100% of screens use it, in the project's own stack. Triggers: "design system", "DS", "tokens", "audit the DS", "add to the DS", "exception", "hand off to devs", "DESIGN.md", "hardcoded colors".
+description: Create, audit, extend or hand off a web project's design system so 100% of screens use it, in the project's own stack. Triggers: "design system", "DS", "tokens", "audit the DS", "add to the DS", "exception", "hand off to devs", "DESIGN.md", "hardcoded colors", "theme", "dark mode", inconsistent spacing or font sizes.
 ---
 
 # Design system: everything built with it, nothing on the side
@@ -24,7 +24,7 @@ Analogy: a box of Lego. Every screen is built from the pieces in the box. Missin
 ## Pick the job
 | Request | Read |
 |---|---|
-| Create a DS | `references/detect.md` (empty project: default stack + `starter/`), the adapter, `references/tokens.md`, `references/components.md` |
+| Create a DS | `references/detect.md` (empty project: ask before installing the default stack, then `starter/`), the adapter, `references/tokens.md`, `references/components.md` |
 | Build a screen | the adapter + `references/recipes.md`; then check it at phone width (390 px): a table of more than 3 columns becomes cards |
 | Audit, "is it clean?", a live site without source | `references/audit.md` (script, checklist, report) |
 | Add to the DS, new screen, exception | `references/governance.md` |

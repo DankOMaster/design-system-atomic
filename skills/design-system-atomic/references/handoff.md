@@ -13,6 +13,10 @@ Goal: devs have nothing to translate or guess.
 ## DESIGN.md (Google, open format, "alpha")
 - One file at the root of the code: tokens first in YAML (the values of record), then the sections Overview, Colors, Typography, Layout, Elevation, Shapes, Motion, Components, Do's and Don'ts (the why).
 - Generated from the token file, never typed by hand next to it (single source).
+- YAML `components:` links tokens to components: one entry per DS component and state (`button-primary`, `button-primary-hover`), values as references (`backgroundColor: "{colors.primary}"`, `rounded: "{rounded.md}"`).
+  - Properties: `backgroundColor`, `textColor`, `typography`, `rounded`, `padding`, `size`, `height`, `width`.
+  - Without it the lint checks no contrast and flags every color as `orphaned-tokens`. A color used by no component: drop it or say where it goes.
+  - Prose `## Components` can point to the source: `` `@src/components/ui/button.tsx` ``. (Checked on @google/design.md 0.5.0, 19/12/2026.)
 - Check: `npx @google/design.md lint DESIGN.md` (contrast, broken references); between two versions: `npx @google/design.md diff`.
 - Also read by the devs' AI agents (Claude Code, Cursor) like their CLAUDE.md.
 

@@ -40,6 +40,13 @@
 - Rendering noise is left out by the script: animation states in `style=`, CSS injected by JS libraries (Sonner, Radix, cmdk, Vaul, React Aria), the builder's editor bar, visually hidden text.
   - Tokens set only on click (theme switch) stay "to review".
 
+## The script is a floor
+- Its count says how much escapes the DS, not what blocks the next pages. Read the structure too:
+  - Pieces the next pages need, stuck in one page (a card, a section, a drawing helper defined in one page's CSS or JS).
+  - Markup copied by hand in every page (header, menu, footer): one change = N edits that drift.
+  - Shared JS or assets in double (same script, same illustration twice), pages that skip the shared CSS or redefine it.
+- These come first in the report, before the counts: they decide the order of work.
+
 ## Checklist (script + reading the code)
 - Hardcoded values (px, colors, font weights, line heights) outside token files.
 - Token defined more than once (different files or selectors, different values).
@@ -54,6 +61,7 @@
 
 ## Report
 - First what is done well, in 3 lines: don't break what works.
+- Then structural defects (above), then the counts.
 - Table: defect, evidence (`file:line` or count), severity, fix.
 - Severity: **blocking** (a dev will build something other than the design), **debt** (works but will drift), **minor**.
 - A project's defects go to its task notes; fixed only with a plan the user approved.
