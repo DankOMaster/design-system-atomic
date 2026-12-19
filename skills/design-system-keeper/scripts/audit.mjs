@@ -8,7 +8,7 @@
 //   No config and no paths: guessed from shadcn's components.json when present.
 // --tokens : files where raw values are allowed (token definitions, Tailwind @theme).
 // --ds     : DS files or folders (component CSS, shadcn components/ui). Not audited as screens.
-// --app    : screens (files or folders). Reads .css, .tsx, .jsx, .ts, .js, .vue, .svelte, .astro, .html.
+// --app    : screens (files or folders). Reads .css, .scss, .tsx, .jsx, .ts, .js, .md, .mdx, .vue, .svelte, .astro, .html.
 // --themes : alternate theme files (same token names on purpose: brand variants). Not duplicates;
 //            checked for tokens of the base theme they lack.
 // --ignore : files or folders left out of the audit (DS docs, inspiration or mockup pages, generated files).
@@ -97,19 +97,27 @@ function walk(p, out = [], root = p) {
   return out;
 }
 const CODE = /\.(tsx|jsx|ts|js|mdx|md|vue|svelte|astro|html)$/;
-const SFC = /\.(vue|svelte|astro|html)$/; // files whose <style> blocks are screen CSS
+const SFC = /\.(vue|svelte|astro|html)$/;
+// .md / .mdx: ``` blocks and inline `code` are shown to readers, not used (blanked, lines kept).
+const readCode = (f) => { const t = fs.readFileSync(f, "utf8"); if (!/\.mdx?$/.test(f)) return t; let fence = false; return t.split("\n").map((l) => { if (/^\s*(```|~~~)/.test(l)) { fence = !fence; return ""; } return fence ? "" : l.replace(/`[^`\n]*`/g, ""); }).join("\n"); }; // files whose <style> blocks are screen CSS
 const themeSet = new Set(args.themes);
 args.tokens = [...new Set([...args.tokens, ...args.themes])]; // themes hold raw values too
 const tokenSet = new Set(args.tokens);
 const dsFiles = [...new Set(args.ds.flatMap((d) => walk(d)))];
 const dsSet = new Set(dsFiles);
-const dsCss = dsFiles.filter((f) => f.endsWith(".css"));
+const unesc = (c) => c.replace(/\\(.)/g, "$1"); // .md\:pb-2 -> md:pb-2
+const STYLE = /\.(css|scss)$/;
+const dsCss = dsFiles.filter((f) => STYLE.test(f));
 const appFiles = [...new Set(args.app.flatMap((d) => walk(d)))].filter((f) => !dsSet.has(f));
-const appCss = appFiles.filter((f) => f.endsWith(".css") && !tokenSet.has(f));
+const appCss = appFiles.filter((f) => STYLE.test(f) && !tokenSet.has(f));
 const appCode = appFiles.filter((f) => CODE.test(f));
 const rel = (f) => path.relative(process.cwd(), f);
 
 // --- CSS reading: selectors, declarations, @media, with line numbers.
+// SCSS: // comments and #{...} interpolation blanked (same length, lines kept).
+const scssPrep = (t) => t.replace(/(^|[^:\\])\/\/.*$/gm, (m, a) => a + " ".repeat(m.length - a.length)).replace(/#\{[^{}]*\}/g, "§");
+// Nested rules (SCSS, native CSS nesting): & = parent, else "parent child".
+const nest = (parent, child) => { if (!parent) return child; const P = parent.split(","), C = child.split(","); if (P.length * C.length > 40) return child; return P.flatMap((p) => C.map((c) => (c.includes("&") ? c.replace(/&/g, p.trim()) : p.trim() + " " + c.trim()))).join(", "); };
 function parseCss(text) {
   const src = text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
   const decls = [], medias = [], selectors = [], utilities = [];
@@ -117,16 +125,21 @@ function parseCss(text) {
   let buf = "", line = 1, bufLine = 1;
   for (const ch of src) {
     if (ch === "{") {
-      const sel = buf.trim();
+      const raw = buf.trim(), parent = stack.filter((s) => !s.startsWith("@")).at(-1);
+      const sel = raw.startsWith("@") ? raw : nest(parent, raw);
       stack.push(sel);
-      if (sel.startsWith("@media")) medias.push({ q: sel.replace(/\s+/g, " "), line: bufLine });
+      const bp = sel.match(/^@include\s+(?:media-)?breakpoint-(?:up|down|only|between)\(\s*([\w-]+)/);
+      if (bp) medias.push({ q: sel, name: bp[1], line: bufLine });
+      else if (sel.startsWith("@media")) medias.push({ q: sel.replace(/\s+/g, " "), line: bufLine });
       else if (sel.startsWith("@utility")) utilities.push(sel.split(/\s+/)[1]);
       else if (!sel.startsWith("@")) selectors.push({ sel, line: bufLine });
       buf = ""; bufLine = line;
     } else if (ch === "}" || ch === ";") {
       const d = buf.trim();
-      const m = d.match(/^([\w-]+)\s*:\s*([\s\S]+)$/);
-      if (m && stack.length) decls.push({ prop: m[1], value: m[2].trim(), sel: stack.filter((s) => !s.startsWith("@")).at(-1) || "", at: stack.filter((s) => s.startsWith("@")).at(-1) || "", line: bufLine });
+      const m = d.match(/^(\$?[\w-]+)\s*:\s*([\s\S]+)$/);
+      // $var (SCSS) counts as a token when outside any rule (top level or @ blocks only).
+      if (m && m[1].startsWith("$") && stack.some((s) => !s.startsWith("@"))) { /* local variable */ }
+      else if (m && (stack.length || m[1].startsWith("$"))) decls.push({ prop: m[1], value: m[2].trim(), sel: stack.filter((s) => !s.startsWith("@")).at(-1) || "", at: stack.filter((s) => s.startsWith("@")).at(-1) || "", line: bufLine });
       if (ch === "}") stack.pop();
       buf = ""; bufLine = line;
     } else {
@@ -151,7 +164,7 @@ function sfcStyle(src) {
 
 const sfcFiles = appCode.filter((f) => SFC.test(f));
 const parsed = {};
-for (const f of [...args.tokens, ...dsCss, ...appCss]) if (fs.existsSync(f) && fs.statSync(f).isFile()) parsed[f] = parseCss(fs.readFileSync(f, "utf8"));
+for (const f of [...args.tokens, ...dsCss, ...appCss]) if (fs.existsSync(f) && fs.statSync(f).isFile()) { const t = fs.readFileSync(f, "utf8"); parsed[f] = parseCss(/\.scss$/.test(f) ? scssPrep(t) : t); }
 const sfcStyled = [];
 for (const f of sfcFiles) { const s = sfcStyle(fs.readFileSync(f, "utf8")); if (s) { parsed[f] = parseCss(s); sfcStyled.push(f); } }
 // DS components written as .vue / .svelte / .astro: their <style> is DS CSS.
@@ -179,18 +192,19 @@ const raw = []; // {file,line,prop,kind}
 const tokenDefs = new Map(); // name -> [{file,sel,value,line}]
 const breakpoints = new Map(); // value -> count
 const important = [];
-const isRootDef = (d) => /:root|^html|^body|\[data-/.test(d.sel) || (d.sel === "" && /^@theme\b/.test(d.at));
+const isRootDef = (d) => d.scss || /:root|^html|^body|\[data-/.test(d.sel) || (d.sel === "" && /^@theme\b/.test(d.at));
 for (const [file, p] of Object.entries(parsed)) {
   for (const d of p.decls) {
-    if (d.prop.startsWith("--")) {
+    if (/^(--|\$)/.test(d.prop)) {
       if (!tokenDefs.has(d.prop)) tokenDefs.set(d.prop, []);
-      tokenDefs.get(d.prop).push({ file, sel: d.sel, at: d.at, value: d.value, line: d.line });
+      tokenDefs.get(d.prop).push({ file, sel: d.sel, at: d.at, value: d.value, line: d.line, scss: d.prop.startsWith("$") });
       continue;
     }
+    if (tokenSet.has(file)) continue; // token files (and a library's built CSS given as tokens) are not audited
     if (/!important/.test(d.value)) important.push({ file, line: d.line });
-    if (tokenSet.has(file)) continue;
     for (const k of rawKinds(d.prop, d.value)) raw.push({ file, line: d.line, prop: d.prop, kind: k });
   }
+  for (const m of p.medias.filter((x) => x.name)) breakpoints.set(m.name, (breakpoints.get(m.name) || 0) + 1);
   for (const m of p.medias) for (const b of m.q.matchAll(/(min|max)-width:\s*([\d.]+(px|rem|em))/g)) {
     // min-width 861px and max-width 860px = one breakpoint (860).
     const px = parseFloat(b[2]) * (/px/.test(b[3]) ? 1 : 16), key = String(b[1] === "min" && px % 10 === 1 ? px - 1 : px);
@@ -201,19 +215,21 @@ const hairline = raw.filter((r) => r.kind === "1px" && /border|outline|inset|sha
 const rawReal = raw.filter((r) => !hairline.includes(r));
 
 // --- Tokens defined in several places or outside token files.
-const modeKey = (sel) => (/dark/.test(sel) ? "dark" : "light/base");
+const modeKey = (sel) => (/dark/.test(sel) ? "dark" : (sel.match(/\[data-[\w-]*theme[\w-]*=["']?([\w-]+)|\.theme-([\w-]+)/) || []).slice(1).find(Boolean) || "light/base");
 const dupTokens = [], outsideTokens = [];
 for (const [name, defs] of tokenDefs) {
   const files = [...new Set(defs.map((d) => d.file))];
   const rootDefs = defs.filter(isRootDef);
   const byMode = {};
-  for (const d of rootDefs.filter((d) => !themeSet.has(d.file))) (byMode[modeKey(d.sel)] ||= []).push(d);
+  for (const d of rootDefs.filter((d) => !themeSet.has(d.file) && !d.scss)) (byMode[modeKey(d.sel)] ||= []).push(d);
   for (const [mode, ds] of Object.entries(byMode)) {
     const f = [...new Set(ds.map((d) => d.file))];
     const vals = [...new Set(ds.map((d) => d.value.replace(/\s+/g, " ")))];
     if (f.length > 1 && vals.length > 1) dupTokens.push({ name, mode, defs: ds });
   }
-  if (args.tokens.length && rootDefs.some((d) => !tokenSet.has(d.file))) outsideTokens.push({ name, files: files.filter((f) => !tokenSet.has(f)) });
+  // $vars of a DS component file are its own settings (SCSS libraries): only screens are flagged.
+  const out = rootDefs.filter((d) => !tokenSet.has(d.file) && !(d.scss && dsSet.has(d.file)));
+  if (args.tokens.length && out.length) outsideTokens.push({ name, files: [...new Set(out.map((d) => d.file))] });
 }
 
 // Alternate themes: base tokens they do not define. Fine when the theme loads on top of the base,
@@ -226,7 +242,7 @@ const themeGaps = args.themes.map((f) => {
 
 // --- Classes: defined by the DS, defined by the app, used in the code.
 const classesIn = (files) => new Set(files.flatMap((f) => [
-  ...(parsed[f]?.selectors || []).flatMap((s) => [...s.sel.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1])),
+  ...(parsed[f]?.selectors || []).flatMap((s) => [...s.sel.matchAll(/\.(-?[_a-zA-Z](?:[\w-]|\\.)*)/g)].map((m) => unesc(m[1]))),
   ...(parsed[f]?.utilities || []),
 ]));
 const dsClasses = classesIn([...args.tokens, ...dsCss].filter((f) => parsed[f]));
@@ -236,23 +252,24 @@ const appClasses = classesIn([...appCss, ...sfcStyled]);
 const ruleOf = (f, c) => (parsed[f]?.decls || []).filter((d) => d.sel === "." + c).map((d) => `${d.at}|${d.prop}:${d.value.replace(/\s+/g, " ")}`).sort().join(";");
 const similar = (a, b) => { const A = new Set(a.split(";")), B = new Set(b.split(";")); const inter = [...A].filter((x) => B.has(x)).length; return inter / Math.max(A.size, B.size, 1) >= 0.5; };
 // A file "defines" .x when a selector is .x alone (.x, .x:hover, .x.is-open); .card .x is a contextual tweak.
-const ownClasses = (f) => new Set((parsed[f]?.selectors || []).flatMap((s) => s.sel.split(",").map((p) => (p.trim().match(/^\.(-?[_a-zA-Z][\w-]*)[^\s>+~]*$/) || [])[1]).filter(Boolean)));
+const ownClasses = (f) => new Set((parsed[f]?.selectors || []).flatMap((s) => s.sel.split(",").map((p) => (p.trim().match(/^\.(-?[_a-zA-Z](?:[\w-]|\\.)*)[^\s>+~]*$/) || [])[1]).filter(Boolean).map(unesc)));
 const definedIn = new Map(); // class -> [app files defining it]
 for (const f of [...appCss, ...sfcStyled]) for (const c of ownClasses(f)) { if (!definedIn.has(c)) definedIn.set(c, []); definedIn.get(c).push(f); }
 // var(--x) used but --x defined in no given file: theme shipped by a package (node_modules) or a token file left out.
-const codeText = appCode.concat(dsFiles.filter((f) => CODE.test(f))).map((f) => fs.readFileSync(f, "utf8")).join("\n");
-const definedVars = new Set([...Object.values(parsed).flatMap((p) => p.decls.filter((d) => d.prop.startsWith("--")).map((d) => d.prop)), ...[...codeText.matchAll(/["'`](--[\w-]+)["'`]|(?:^|[\s{;"'])(--[\w-]+)\s*:/gm)].map((m) => m[1] || m[2])]);
+const codeText = appCode.concat(dsFiles.filter((f) => CODE.test(f))).map(readCode).join("\n");
+const scssText = Object.keys(parsed).filter((f) => /\.scss$/.test(f)).map((f) => fs.readFileSync(f, "utf8")).join("\n"); // maps: (--x: v, ...)
+const definedVars = new Set([...[...scssText.matchAll(/(?:^|[\s(,{;])(--[\w-]+)\s*:/gm)].map((m) => m[1]), ...Object.values(parsed).flatMap((p) => p.decls.filter((d) => d.prop.startsWith("--")).map((d) => d.prop)), ...[...codeText.matchAll(/["'`](--[\w-]+)["'`]|(?:^|[\s{;"'])(--[\w-]+)\s*:/gm)].map((m) => m[1] || m[2])]);
 const undefinedVars = new Map();
-if (!args.tailwind) for (const v of [...Object.values(parsed).flatMap((p) => p.decls.map((d) => d.value)), codeText].flatMap((t) => [...t.matchAll(/var\((--[\w-]+)\s*(,?)/g)])) if (!definedVars.has(v[1]) && !v[2]) undefinedVars.set(v[1], (undefinedVars.get(v[1]) || 0) + 1);
+if (!args.tailwind) for (const v of [...Object.values(parsed).flatMap((p) => p.decls.map((d) => d.value)), codeText].flatMap((t) => [...t.matchAll(/var\((--[\w-]+)\s*(,?)/g)])) if (!definedVars.has(v[1]) && !v[2] && !v[1].endsWith("-")) undefinedVars.set(v[1], (undefinedVars.get(v[1]) || 0) + 1);
 const undefinedList = [...undefinedVars.entries()].sort((a, b) => b[1] - a[1]);
 const copied = [...definedIn.entries()].filter(([c, fs_]) => fs_.length > 1 && !dsClasses.has(c))
   .map(([c, files]) => ({ c, files, variants: new Set(files.map((f) => ruleOf(f, c))).size }))
   .map((x) => ({ ...x, differ: x.variants > 1 }))
-  // Scoped files only: keep the class if two versions share at least half their rules (a real copy that drifted).
-  .filter((x) => !x.files.every((f) => scoped.has(f)) || x.files.some((f, i) => x.files.slice(i + 1).some((g) => similar(ruleOf(f, x.c), ruleOf(g, x.c)))))
+  // Scoped files or SCSS partials only: keep the class if two versions share at least half their rules (a real copy that drifted).
+  .filter((x) => !x.files.every((f) => scoped.has(f) || /(^|\/)_[^/]+\.scss$/.test(f)) || x.files.some((f, i) => x.files.slice(i + 1).some((g) => similar(ruleOf(f, x.c), ruleOf(g, x.c)))))
   .sort((a, b) => b.differ - a.differ || b.files.length - a.files.length);
 // DS classes styled by a screen: the selector's subject (last part) is a DS class, alone (.btn) or in context (.form .btn).
-const subjectClasses = (f) => new Set((parsed[f]?.selectors || []).flatMap((s) => s.sel.split(",").map((p) => { const last = p.trim().split(/[\s>+~]+/).at(-1) || ""; return (last.match(/^\.(-?[_a-zA-Z][\w-]*)/) || [])[1]; }).filter(Boolean)));
+const subjectClasses = (f) => new Set((parsed[f]?.selectors || []).flatMap((s) => s.sel.split(",").map((p) => { const last = p.trim().split(/[\s>+~]+/).at(-1) || ""; return (last.match(/^\.(-?[_a-zA-Z](?:[\w-]|\\.)*)/) || [])[1]; }).filter(Boolean).map(unesc)));
 const styledBy = new Map();
 // A static HTML page only sees the DS files it links (<link href>); build hashes (site-3f2a9c.css) ignored.
 const baseName = (f) => path.basename(f.split(/[?#]/)[0]).replace(/[-.][0-9a-f]{6,}(?=\.css$)/i, "");
@@ -379,7 +396,7 @@ const inlineStyles = [], arbitrary = [], codeColors = [], icons = new Map(); // 
 const palette = [], sxRaw = [], codePx = [];
 const pairs = new Map(); // "text-gray-950 dark:text-white" -> count
 for (const file of appCode) {
-  const lines = fs.readFileSync(file, "utf8").split("\n");
+  const lines = readCode(file).split("\n");
   const isComp = /\.(tsx|jsx|mdx|md|vue|svelte|astro)$/.test(file);
   let fence = false; // inside a ``` block of an .mdx page (code shown to readers)
   let sample = false; // inside a code sample of the docs (<Code>{`...`})
@@ -526,7 +543,7 @@ if (rawReal.length) {
   li("other: " + scale(/weight|line-height|letter|z-index|transition|animation/).map(([k, n]) => `${k}:${n}`).join(" "));
   h(`Examples (first ${Math.min(args.max, rawReal.length)})`); for (const r of top(rawReal)) li(`${rel(r.file)}:${r.line}  ${r.prop}  ${r.kind}`);
 }
-if (breakpoints.size) { h("Breakpoints (px, min N+1 counted with N)"); li([...breakpoints.entries()].sort((a, b) => a[0] - b[0]).map(([k, n]) => `${k} x${n}`).join(" · ")); }
+if (breakpoints.size) { h("Breakpoints (px, min N+1 counted with N; names = SCSS mixins)"); li([...breakpoints.entries()].sort((a, b) => (isNaN(a[0]) - isNaN(b[0])) || a[0] - b[0] || String(a[0]).localeCompare(b[0])).map(([k, n]) => `${k} x${n}`).join(" · ")); }
 if (themeGaps.length) { h("Themes missing base tokens"); for (const t of themeGaps) li(`${rel(t.file)}: ${t.missing.length} missing (${t.missing.slice(0, 12).join(" ")}${t.missing.length > 12 ? " ..." : ""})`); }
 if (args.tokens.length && outsideTokens.length) { h("Tokens defined outside token files"); for (const t of top(outsideTokens, 40)) li(`${t.name}: ${t.files.map(rel).join(", ")}`); }
 if (maison.length) { h("One-off classes"); for (const [c, at] of top(maison, 40)) li(`.${c} x${at.length} (${at[0]})`); }

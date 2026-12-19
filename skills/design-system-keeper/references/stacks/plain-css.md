@@ -5,6 +5,8 @@
 - Sass: the token file stays CSS custom properties (they switch with the theme at runtime); Sass variables only for build-time things (breakpoints in `@media`).
 - DS components: one folder (`src/ds/` or `src/components/ui/`), one component per file with its styles (`Button.tsx` + `Button.module.css`).
 - Audit: `ds.config.json` with `"tokens": ["src/tokens.css"], "ds": ["src/ds"], "app": ["src"]`.
+- Audit of a Sass project: `.scss` is read (nesting, `//`, `@include media-breakpoint-up(md)` counted as a breakpoint). Top-level `$vars` count as tokens: in a screen partial they are "tokens defined outside token files"; in a DS file they are the component's own settings.
+- Tokens built by Sass loops (`@each` → `--gray-900`) can't be read without building: give the built CSS (`dist/*.css`) as `tokens`, or as `tokens` and `ds` for a library used as is. Its own rules are then not audited.
 
 ## Tokens
 - Base, role, component layers (`tokens.md`). Components read `var(--color-*)`, `var(--space-*)`, `var(--font-size-*)`; never a raw value.
