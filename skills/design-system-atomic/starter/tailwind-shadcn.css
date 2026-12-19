@@ -1,4 +1,4 @@
-/* design-system-keeper starter, Tailwind v4 + shadcn.
+/* design-system-atomic starter, Tailwind v4 + shadcn.
    Merge into the ONE CSS file shadcn created (components.json > tailwind.css), never a 2nd file.
    shadcn's own :root / .dark / @theme inline blocks stay; this adds closed scales,
    status colors and two contrast fixes. Same names in :root and .dark. */

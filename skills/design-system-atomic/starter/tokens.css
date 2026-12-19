@@ -1,4 +1,4 @@
-/* design-system-keeper starter, plain CSS (CSS Modules, Sass, any framework without Tailwind).
+/* design-system-atomic starter, plain CSS (CSS Modules, Sass, any framework without Tailwind).
    The ONE token file: import it once at the app root. Components read role tokens only.
    Dark theme: follows the system, or force it with <html data-theme="dark|light">. */
 

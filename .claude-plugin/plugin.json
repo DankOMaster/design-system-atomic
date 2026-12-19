@@ -1,5 +1,5 @@
 {
-  "name": "design-system-keeper",
+  "name": "design-system-atomic",
   "version": "0.1.0",
   "description": "Build and keep a clean design system in your own stack: golden rules, token and component guides, governance, handoff, and an audit script that flags hardcoded values and duplicate tokens.",
   "license": "MIT",

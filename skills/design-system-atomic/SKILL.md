@@ -1,5 +1,5 @@
 ---
-name: design-system-keeper
+name: design-system-atomic
 description: Create, audit, extend or hand off a web project's design system so 100% of screens use it, in the project's own stack. Triggers: "design system", "DS", "tokens", "audit the DS", "add to the DS", "exception", "hand off to devs", "DESIGN.md", "hardcoded colors".
 ---
 
