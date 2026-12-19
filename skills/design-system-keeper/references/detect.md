@@ -14,7 +14,7 @@ Read before writing any token or component: the stack decides the format. Never 
 | `components.json` | shadcn (read `tailwind.css`, `aliases.ui`, `iconLibrary`) | `stacks/tailwind-shadcn.md` |
 | `tailwindcss` or `@tailwindcss/*`, `@import "tailwindcss"` | Tailwind (v4 if `@import`, v3 if `tailwind.config.*` + `@tailwind base`) | `stacks/tailwind-shadcn.md` |
 | `@mui/material`, `@chakra-ui/react`, `@mantine/core`, `antd`, `vuetify`, `@radix-ui/themes` | component library | `stacks/component-library.md` |
-| `*.module.css`, `.scss`, `styled-components`, `@emotion/*`, `<style>` in `.vue` / `.svelte` | plain CSS (or CSS-in-JS) | `stacks/plain-css.md` |
+| `*.module.css`, `.scss`, `styled-components`, `@emotion/*`, `<style>` in `.vue` / `.svelte` / `.astro` | plain CSS (or CSS-in-JS) | `stacks/plain-css.md` |
 | nothing (empty folder, or `package.json` without UI deps) | empty project | default stack below |
 
 - Two signals (Tailwind + MUI): the one most screens use is the main stack; the other is a defect to report (2nd styling system), not removed without the user.
@@ -33,3 +33,4 @@ Read before writing any token or component: the stack decides the format. Never 
 
 ## Then
 - Write `ds.config.json` at the root (token file, DS folder, app folders, icon sizes) and run the audit once: it is the starting count.
+- Pages that are not screens (DS docs, inspiration or mockups copied from other sites) go in `ignore`, after asking the user: they hold hundreds of raw values on purpose and drown the real count.

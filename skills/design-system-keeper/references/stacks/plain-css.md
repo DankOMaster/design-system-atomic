@@ -16,6 +16,7 @@
 - Class names: `.button`, `.button--primary`, `.button--sm` (or module classes `styles.primary`). Variant = modifier class, never a new component.
 - States in the component file: `:hover`, `:focus-visible`, `:disabled`, `[aria-busy="true"]`, `[aria-invalid="true"]`.
 - Screens never style a DS component from outside (`.page .button {}` = defect); need a look = variant in the DS.
+- Scoped styles (Astro, Vue, Svelte `<style>`): fine for what only that screen has. A block pasted into several screens (breadcrumb, section, FAQ, CTA) is a DS component in disguise: the copies drift apart one fix at a time. Make it a component (`Breadcrumb.astro`) or a class in the DS CSS, then delete the copies.
 
 ## Screens
 - Layout classes only (one small `layout.css`: stack, row, grid, page) reading `--space-*`.

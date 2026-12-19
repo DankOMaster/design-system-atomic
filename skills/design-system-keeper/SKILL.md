@@ -25,7 +25,9 @@ Analogy: a box of Lego. Every screen is built from the pieces in the box. Missin
 | Hand off to devs | `references/handoff.md` |
 
 Script: `node <this folder>/scripts/audit.mjs`, run from the project root.
-- Paths: `ds.config.json` at the root (`{"tokens": [...], "ds": [...], "app": [...], "icons": [16, 20]}`; `app` may contain `ds`, DS files are read as DS), or `--tokens <files> --ds <files or folders> --app <folders>`; shadcn project with neither: read from `components.json`.
+- Paths: `ds.config.json` at the root (`{"tokens": [...], "ds": [...], "app": [...], "ignore": [...], "icons": [16, 20]}`; `app` may contain `ds`, DS files are read as DS), or `--tokens <files> --ds <files or folders> --app <folders> --ignore <files or folders>`; shadcn project with neither: read from `components.json`. A path that does not exist stops the script (exit 2).
+- `ignore`: pages that are not screens (DS docs, inspiration or mockup pages). Ask the user which ones before leaving them out.
+- `<style>` blocks of `.vue`, `.svelte`, `.astro` files are read as screen CSS. A class defined in several of them is a copied component: it belongs in the DS.
 - Tailwind is detected (`package.json`): its utilities and variants are not reported, only hardcoded values (`w-[13px]`, `bg-[#fff]`, `bg-blue-500`) and classes off a closed scale (`text-lg` once `--text-*: initial`).
 - Options: `--md` markdown report; `--icons 16,20` allowed icon sizes; `--strict` exit 1 on blocking defects (default: report only, exit 0).
 - Write `ds.config.json` once paths are known, so every later audit uses the same ones.
@@ -43,6 +45,7 @@ Script: `node <this folder>/scripts/audit.mjs`, run from the project root.
 - Token defined more than once (different files or selectors, different values).
 - Open scales: sizes, radii, shadows, breakpoints (aim for 3), z-index.
 - One-off classes and `style=` in screens; a 2nd component library on top of the DS.
+- The same class copied in several screens (scoped `<style>` blocks), DS components restyled by a screen (`.page .btn`).
 - Tailwind arbitrary values (`w-[13px]`), `!important`, icon sizes off the scale.
 - Written rules the code contradicts, and the reverse.
 - Inconsistent names (`--text-3` next to `--ui-fill`, "legacy" aliases).

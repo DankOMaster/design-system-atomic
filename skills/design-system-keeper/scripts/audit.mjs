@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // Design system audit: everything that escapes the DS tokens and components.
 // Usage: node audit.mjs [--config ds.config.json] [--tokens a.css ...] [--ds ui.css src/components/ui ...]
-//                       [--app src ...] [--icons 16,20] [--tailwind | --no-tailwind] [--md] [--max 15] [--strict]
+//                       [--app src ...] [--ignore src/pages/docs ...] [--icons 16,20] [--tailwind | --no-tailwind] [--md] [--max 15] [--strict]
 // Config: ds.config.json in the current folder, or --config <file>:
-//   {"tokens": ["src/index.css"], "ds": ["src/components/ui"], "app": ["src"], "icons": [16, 20], "tailwind": true}
+//   {"tokens": ["src/index.css"], "ds": ["src/components/ui"], "app": ["src"], "ignore": ["src/pages/inspiration"], "icons": [16, 20], "tailwind": true}
 //   Paths are relative to the config file. Paths given on the command line replace the config ones.
 //   No config and no paths: guessed from shadcn's components.json when present.
 // --tokens : files where raw values are allowed (token definitions, Tailwind @theme).
 // --ds     : DS files or folders (component CSS, shadcn components/ui). Not audited as screens.
-// --app    : screens (files or folders). Reads .css, .tsx, .jsx, .ts, .js, .vue, .svelte, .html.
+// --app    : screens (files or folders). Reads .css, .tsx, .jsx, .ts, .js, .vue, .svelte, .astro, .html.
+// --ignore : files or folders left out of the audit (DS docs, inspiration or mockup pages, generated files).
 // --icons  : allowed icon sizes in px (default 16,20).
 // --strict : exit 1 when a blocking defect is found. Default: report only, exit 0.
 // Code samples in docs (<Code>{`...`}, <pre>, code={`...`} over several lines) are ignored.
@@ -17,8 +18,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 // --- Arguments and config.
-const cli = { tokens: [], ds: [], app: [] };
-const args = { tokens: [], ds: [], app: [], md: false, max: 15, icons: [16, 20], strict: false, tailwind: undefined, config: null };
+const cli = { tokens: [], ds: [], app: [], ignore: [] };
+const args = { tokens: [], ds: [], app: [], ignore: [], md: false, max: 15, icons: [16, 20], strict: false, tailwind: undefined, config: null };
 {
   let k = null;
   for (const a of process.argv.slice(2)) {
@@ -41,7 +42,7 @@ if (cfgPath) {
   try { cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8")); }
   catch (e) { console.error(`Cannot read ${cfgPath}: ${e.message}`); process.exit(2); }
   const base = path.dirname(cfgPath);
-  for (const k of ["tokens", "ds", "app"]) if (Array.isArray(cfg[k])) args[k] = cfg[k].map((p) => path.resolve(base, p));
+  for (const k of ["tokens", "ds", "app", "ignore"]) if (Array.isArray(cfg[k])) args[k] = cfg[k].map((p) => path.resolve(base, p));
   if (Array.isArray(cfg.icons)) args.icons = cfg.icons.map(Number);
   if (typeof cfg.tailwind === "boolean" && args.tailwind === undefined) args.tailwind = cfg.tailwind;
   source = path.relative(process.cwd(), cfgPath) || cfgPath;
@@ -61,7 +62,13 @@ if (!cfgPath && fs.existsSync("components.json")) {
     source = "components.json (shadcn)";
   } catch { /* fall through to usage */ }
 }
+if (cli.ignore.length) args.ignore = cli.ignore;
 for (const k of ["tokens", "ds", "app"]) if (cli[k].length) { args[k] = cli[k]; if (source !== "command line") source = source.replace(/( \+ command line)?$/, " + command line"); }
+// A wrong path would give a clean report on nothing: stop instead.
+{
+  const missing = ["tokens", "ds", "app"].flatMap((k) => args[k].filter((p) => !fs.existsSync(p)).map((p) => `--${k} ${path.relative(process.cwd(), p) || p}`));
+  if (missing.length) { console.error(`Path(s) not found (paths in ds.config.json are relative to that file):\n  ${missing.join("\n  ")}`); process.exit(2); }
+}
 if (!args.ds.length && !args.app.length) {
   console.error("Usage: node audit.mjs --tokens <css...> --ds <files or folders...> --app <folders...> [--md] [--max N] [--strict]\n       or a ds.config.json in the current folder.");
   process.exit(2);
@@ -78,15 +85,16 @@ if (args.tailwind === undefined) {
 
 const SKIP = /(^|\/)(node_modules|dist|build|\.git|_archive|\.wrangler|\.next|\.svelte-kit|\.nuxt|coverage)(\/|$)/;
 // SKIP is tested below the given root only: a project inside a folder named "build" is still read.
+const ignored = (f) => args.ignore.some((g) => f === g || f.startsWith(g + path.sep));
 function walk(p, out = [], root = p) {
-  if ((p !== root && SKIP.test(path.relative(root, p))) || !fs.existsSync(p)) return out;
+  if (ignored(p) || (p !== root && SKIP.test(path.relative(root, p))) || !fs.existsSync(p)) return out;
   const st = fs.statSync(p);
   if (st.isFile()) out.push(p);
   else for (const f of fs.readdirSync(p)) walk(path.join(p, f), out, root);
   return out;
 }
-const CODE = /\.(tsx|jsx|ts|js|vue|svelte|html)$/;
-const SFC = /\.(vue|svelte)$/;
+const CODE = /\.(tsx|jsx|ts|js|vue|svelte|astro|html)$/;
+const SFC = /\.(vue|svelte|astro)$/;
 const tokenSet = new Set(args.tokens);
 const dsFiles = [...new Set(args.ds.flatMap((d) => walk(d)))];
 const dsSet = new Set(dsFiles);
@@ -124,7 +132,7 @@ function parseCss(text) {
   }
   return { decls, medias, selectors, utilities };
 }
-// Vue / Svelte: only the <style> blocks, other lines blanked to keep line numbers.
+// Vue / Svelte / Astro: only the <style> blocks, other lines blanked to keep line numbers.
 function sfcStyle(src) {
   if (!/<style\b/.test(src)) return null;
   let out = "", last = 0;
@@ -204,6 +212,22 @@ const classesIn = (files) => new Set(files.flatMap((f) => [
 ]));
 const dsClasses = classesIn([...args.tokens, ...dsCss].filter((f) => parsed[f]));
 const appClasses = classesIn([...appCss, ...sfcStyled]);
+// Same class defined in several screen files (copy-pasted piece: a component living outside the DS),
+// and DS components restyled by a screen (the DS says one thing, the screen another).
+const ruleOf = (f, c) => (parsed[f]?.decls || []).filter((d) => d.sel === "." + c).map((d) => `${d.at}|${d.prop}:${d.value.replace(/\s+/g, " ")}`).sort().join(";");
+// A file "defines" .x when a selector is .x alone (.x, .x:hover, .x.is-open); .card .x is a contextual tweak.
+const ownClasses = (f) => new Set((parsed[f]?.selectors || []).flatMap((s) => s.sel.split(",").map((p) => (p.trim().match(/^\.(-?[_a-zA-Z][\w-]*)[^\s>+~]*$/) || [])[1]).filter(Boolean)));
+const definedIn = new Map(); // class -> [app files defining it]
+for (const f of [...appCss, ...sfcStyled]) for (const c of ownClasses(f)) { if (!definedIn.has(c)) definedIn.set(c, []); definedIn.get(c).push(f); }
+const copied = [...definedIn.entries()].filter(([c, fs_]) => fs_.length > 1 && !dsClasses.has(c))
+  .map(([c, files]) => ({ c, files, variants: new Set(files.map((f) => ruleOf(f, c))).size }))
+  .map((x) => ({ ...x, differ: x.variants > 1 }))
+  .sort((a, b) => b.differ - a.differ || b.files.length - a.files.length);
+// DS classes styled by a screen: the selector's subject (last part) is a DS class, alone (.btn) or in context (.form .btn).
+const subjectClasses = (f) => new Set((parsed[f]?.selectors || []).flatMap((s) => s.sel.split(",").map((p) => { const last = p.trim().split(/[\s>+~]+/).at(-1) || ""; return (last.match(/^\.(-?[_a-zA-Z][\w-]*)/) || [])[1]; }).filter(Boolean)));
+const styledBy = new Map();
+for (const f of [...appCss, ...sfcStyled]) for (const c of subjectClasses(f)) if (dsClasses.has(c)) { if (!styledBy.has(c)) styledBy.set(c, []); styledBy.get(c).push(f); }
+const dsOverridden = [...styledBy.entries()].map(([c, files]) => ({ c, files })).sort((a, b) => b.files.length - a.files.length);
 
 // Tailwind: variants (hover:, data-[state=open]:, [&_svg]:, has-[>svg]:) are split off; only the utility counts.
 const TW_ROOTS = "p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|space|gap|w|h|size|min|max|inset|top|right|bottom|left|start|end|z|order|col|row|grid|auto|flex|basis|grow|shrink|items|justify|self|content|place|text|font|leading|tracking|line|whitespace|break|wrap|hyphens|indent|align|list|decoration|underline|overline|bg|from|via|to|border|rounded|divide|outline|ring|shadow|drop|opacity|mix|blur|brightness|contrast|grayscale|hue|invert|saturate|sepia|backdrop|transition|duration|ease|delay|animate|scale|rotate|translate|skew|origin|perspective|transform|cursor|caret|accent|pointer|select|resize|scroll|snap|touch|will|appearance|fill|stroke|object|overflow|overscroll|aspect|columns|box|float|clear|isolation|isolate|visible|invisible|collapse|table|caption|field|forced|mask|sr|not|truncate|container|hidden|block|inline|contents|flow|absolute|relative|fixed|sticky|static|italic|uppercase|lowercase|capitalize|normal|antialiased|subpixel|tabular|lining|proportional|slashed|diagonal|ordinal|stacked|oldstyle|group|peer|dark|backface|scheme|bg-linear|bg-radial|bg-conic|inset-ring|inset-shadow|text-shadow|outline-hidden|wrap-break-word";
@@ -232,7 +256,7 @@ function twArbitrary(u) {
 // Class strings on one line: class="..." or className={...} (balanced braces, literals only, ${...} removed).
 function classStrings(l) {
   const out = [];
-  for (const m of l.matchAll(/(:|v-bind:)?class(?:Name)?=/g)) {
+  for (const m of l.matchAll(/(:|v-bind:)?class(?:Name|:list)?=/g)) { // class:list={...} = Astro
     let i = m.index + m[0].length;
     if (m[1]) { // Vue :class="{ active: x }" or :class="['a', b]": only quoted literals inside.
       const q = l[i], j = l.indexOf(q, i + 1);
@@ -251,7 +275,7 @@ function classStrings(l) {
   return out;
 }
 // Tailwind projects: class literals read over the whole file, so multi-line className={cn(...)}, cva(...) are seen.
-const CLASS_CTX = /(:|v-bind:)?\bclass(?:Name)?\s*=\s*|\b(?:cn|clsx|cx|cva|tv|twMerge|twJoin|classNames)\s*\(/g;
+const CLASS_CTX = /(:|v-bind:)?\bclass(?:Name|:list)?\s*=\s*|\b(?:cn|clsx|cx|cva|tv|twMerge|twJoin|classNames)\s*\(/g;
 function closing(src, i, open, close) { // index of the matching bracket, or -1
   let d = 0;
   for (let j = i; j < src.length && j < i + 8000; j++) { if (src[j] === open) d++; else if (src[j] === close && --d === 0) return j; }
@@ -313,9 +337,9 @@ const inlineStyles = [], arbitrary = [], codeColors = [], icons = new Map(); // 
 const palette = [], sxRaw = [], codePx = [];
 for (const file of appCode) {
   const lines = fs.readFileSync(file, "utf8").split("\n");
-  const isComp = /\.(tsx|jsx|vue|svelte)$/.test(file);
+  const isComp = /\.(tsx|jsx|vue|svelte|astro)$/.test(file);
   let sample = false; // inside a code sample of the docs (<Code>{`...`})
-  let inStyle = false; // inside a Vue / Svelte <style> block (read as CSS above)
+  let inStyle = false; // inside a Vue / Svelte / Astro <style> block (read as CSS above)
   const skipped = new Set(); // lines of code samples and <style> blocks
   lines.forEach((l, i) => {
     const at = `${rel(file)}:${i + 1}`;
@@ -405,11 +429,14 @@ const rows = [
   ["Distinct breakpoints (aim for 3 or fewer)", breakpoints.size, breakpoints.size > 4 ? "debt" : "ok"],
   ["One-off classes used (app CSS)", maison.length, sev(maison.length, "debt")],
   ["Classes used but found in neither DS nor app", unknown.length, sev(unknown.length, "review")],
+  ["Classes copied in several screen files (move to the DS)", copied.length, sev(copied.length, "debt")],
+  ["  of which copies that already differ", copied.filter((x) => x.differ).length, sev(copied.filter((x) => x.differ).length, "debt")],
+  ["DS components restyled by screens (.page .btn: add a variant)", dsOverridden.length, sev(dsOverridden.length, "debt")],
   ["style= in code", inlineStyles.length, ""],
   ["  of which visual (font, color, margin...)", inlineStyles.filter((s) => s.bad).length, inlineStyles.some((s) => s.bad) ? "debt" : "ok"],
   ["Tailwind arbitrary values", arbitrary.length, arbitrary.length > arbitraryRaw.length ? "review" : arbitrary.length ? "" : "ok"],
   ["  of which hardcoded (w-[13px], bg-[#fff])", arbitraryRaw.length, sev(arbitraryRaw.length, "blocking")],
-  ["Colors written in code (tsx/jsx/vue/svelte)", codeColors.length, sev(codeColors.length, "blocking")],
+  ["Colors written in code (tsx/jsx/vue/svelte/astro)", codeColors.length, sev(codeColors.length, "blocking")],
   ["Icon sizes off the scale (" + args.icons.join(", ") + " px)", offIcons.length, sev(offIcons.length, "debt")],
   ["!important", important.length, sev(important.length, "minor")],
 ];
@@ -419,7 +446,7 @@ const extra = [
   ["Arbitrary values inside DS components (w-[13px] in ui/: list them or fold into tokens)", args.tailwind ? dsArbitrary.length : "n/a", sev(dsArbitrary.length, "review")],
   ["sx= with hardcoded values (component library)", sxRaw.length, sev(sxRaw.length, "debt")],
   ["px written in code (\"13px\")", codePx.length, sev(codePx.length, "review")],
-  ["Vue / Svelte files with a <style> block (read as app CSS)", sfcStyled.length, ""],
+  ["Vue / Svelte / Astro files with a <style> block (read as app CSS)", sfcStyled.length, ""],
 ];
 
 const out = [];
@@ -430,7 +457,7 @@ const table = (rs) => {
   else for (const r of rs) out.push(`  ${String(r[1]).padStart(5)}  ${r[0]}${r[2] ? "  [" + r[2] + "]" : ""}`);
 };
 out.push(args.md ? "# Design system audit" : "DESIGN SYSTEM AUDIT");
-out.push(`Files: ${args.tokens.length} tokens, ${dsFiles.length} DS, ${appCss.length} app CSS, ${appCode.length} code. Paths from: ${source}. Tailwind: ${args.tailwind ? "yes" : "no"}.`);
+out.push(`Files: ${args.tokens.length} tokens, ${dsFiles.length} DS, ${appCss.length} app CSS, ${appCode.length} code${args.ignore.length ? `, ${args.ignore.length} ignored path(s)` : ""}. Paths from: ${source}. Tailwind: ${args.tailwind ? "yes" : "no"}.`);
 h("Summary");
 table(rows);
 h("Stack-aware checks");
@@ -450,6 +477,8 @@ if (rawReal.length) {
 if (breakpoints.size) { h("Breakpoints (px, min N+1 counted with N)"); li([...breakpoints.entries()].sort((a, b) => a[0] - b[0]).map(([k, n]) => `${k} x${n}`).join(" · ")); }
 if (args.tokens.length && outsideTokens.length) { h("Tokens defined outside token files"); for (const t of top(outsideTokens, 40)) li(`${t.name}: ${t.files.map(rel).join(", ")}`); }
 if (maison.length) { h("One-off classes"); for (const [c, at] of top(maison, 40)) li(`.${c} x${at.length} (${at[0]})`); }
+if (copied.length) { h("Classes copied in several screen files"); for (const x of top(copied, 40)) li(`.${x.c} in ${x.files.length} files${x.differ ? `, ${x.variants} DIFFERENT versions` : ", same rules"} (${x.files.slice(0, 3).map(rel).join(", ")}${x.files.length > 3 ? ", ..." : ""})`); }
+if (dsOverridden.length) { h("DS components restyled by screens"); for (const x of top(dsOverridden, 40)) li(`.${x.c} (${x.files.slice(0, 3).map(rel).join(", ")}${x.files.length > 3 ? ", ..." : ""})`); }
 if (unknown.length) { h(args.tailwind ? "Unknown classes (typo, or CSS not given)" : "Unknown classes (Tailwind, typo, or CSS not given)"); for (const [c, at] of top(unknown, 40)) li(`${c} x${at.length} (${at[0]})`); }
 if (inlineStyles.length) { h("style= in code"); for (const s of top(inlineStyles, 30)) li(`${s.bad ? "DEFECT " : ""}${s.at}  ${s.body}`); }
 if (icons.size) { h("Icon sizes (size=)"); for (const [n, at] of [...icons.entries()].sort((a, b) => b[1].length - a[1].length)) li(`${args.icons.includes(n) ? "" : "OFF SCALE "}${n} px x${at.length} (${at[0]})`); }
