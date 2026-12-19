@@ -96,7 +96,7 @@ function walk(p, out = [], root = p) {
   else for (const f of fs.readdirSync(p)) walk(path.join(p, f), out, root);
   return out;
 }
-const CODE = /\.(tsx|jsx|ts|js|vue|svelte|astro|html)$/;
+const CODE = /\.(tsx|jsx|ts|js|mdx|vue|svelte|astro|html)$/;
 const SFC = /\.(vue|svelte|astro|html)$/; // files whose <style> blocks are screen CSS
 const themeSet = new Set(args.themes);
 args.tokens = [...new Set([...args.tokens, ...args.themes])]; // themes hold raw values too
@@ -254,7 +254,7 @@ for (const f of [...appCss, ...sfcStyled]) { const seen = dsSeenBy(f); for (cons
 const dsOverridden = [...styledBy.entries()].map(([c, files]) => ({ c, files })).sort((a, b) => b.files.length - a.files.length);
 
 // Tailwind: variants (hover:, data-[state=open]:, [&_svg]:, has-[>svg]:) are split off; only the utility counts.
-const TW_ROOTS = "p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|space|gap|w|h|size|min|max|inset|top|right|bottom|left|start|end|z|order|col|row|grid|auto|flex|basis|grow|shrink|items|justify|self|content|place|text|font|leading|tracking|line|whitespace|break|wrap|hyphens|indent|align|list|decoration|underline|overline|bg|from|via|to|border|rounded|divide|outline|ring|shadow|drop|opacity|mix|blur|brightness|contrast|grayscale|hue|invert|saturate|sepia|backdrop|transition|duration|ease|delay|animate|scale|rotate|translate|skew|origin|perspective|transform|cursor|caret|accent|pointer|select|resize|scroll|snap|touch|will|appearance|fill|stroke|object|overflow|overscroll|aspect|columns|box|float|clear|isolation|isolate|visible|invisible|collapse|table|caption|field|forced|mask|sr|not|truncate|container|hidden|block|inline|contents|flow|absolute|relative|fixed|sticky|static|italic|uppercase|lowercase|capitalize|normal|antialiased|subpixel|tabular|lining|proportional|slashed|diagonal|ordinal|stacked|oldstyle|group|peer|dark|backface|scheme|bg-linear|bg-radial|bg-conic|inset-ring|inset-shadow|text-shadow|outline-hidden|wrap-break-word";
+const TW_ROOTS = "scrollbar|tab|no-underline|@container|p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|space|gap|w|h|size|min|max|inset|top|right|bottom|left|start|end|z|order|col|row|grid|auto|flex|basis|grow|shrink|items|justify|self|content|place|text|font|leading|tracking|line|whitespace|break|wrap|hyphens|indent|align|list|decoration|underline|overline|bg|from|via|to|border|rounded|divide|outline|ring|shadow|drop|opacity|mix|blur|brightness|contrast|grayscale|hue|invert|saturate|sepia|backdrop|transition|duration|ease|delay|animate|scale|rotate|translate|skew|origin|perspective|transform|cursor|caret|accent|pointer|select|resize|scroll|snap|touch|will|appearance|fill|stroke|object|overflow|overscroll|aspect|columns|box|float|clear|isolation|isolate|visible|invisible|collapse|table|caption|field|forced|mask|sr|not|truncate|container|hidden|block|inline|contents|flow|absolute|relative|fixed|sticky|static|italic|uppercase|lowercase|capitalize|normal|antialiased|subpixel|tabular|lining|proportional|slashed|diagonal|ordinal|stacked|oldstyle|group|peer|dark|backface|scheme|bg-linear|bg-radial|bg-conic|inset-ring|inset-shadow|text-shadow|outline-hidden|wrap-break-word";
 const TW_KNOWN = new RegExp(`^(${TW_ROOTS})(-|$)`);
 const TW_PALETTE = /^(bg|text|border(-[trblxyse])?|ring|ring-offset|outline|fill|stroke|from|via|to|decoration|divide|shadow|inset-shadow|drop-shadow|accent|caret|placeholder)-((slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|mauve|olive|mist|taupe)-\d{2,3}|black|white)(\/[\w.[\]]+)?$/;
 const RAW_IN_VALUE = /(?<![\w-])-?\d*\.?\d+(px|rem|em|vh|vw|vmin|vmax|dvh|svh|ch|deg|ms|s)\b|\d%|#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab|lab|lch)\(|^-?\d*\.?\d+$/;
@@ -271,7 +271,7 @@ function splitVariants(c) {
 const twUtility = (c) => splitVariants(c).at(-1).replace(/^!|!$/g, "").replace(/^-/, "");
 function twArbitrary(u) {
   // [mask-type:luminance] (arbitrary property) or w-[13px] (arbitrary value). w-(--x) = token, fine.
-  const m = u.match(/^\[([^\]:]+):(.+)\]$/) || u.match(/^[\w-]+?-\[(.+)\](\/.*)?$/);
+  const m = u.match(/^\[([^\]:]+):(.+)\](?:\/[\w.]+)?$/) || u.match(/^[\w-]+?-\[(.+)\](\/.*)?$/);
   if (!m) return null;
   const v = (m.length === 3 && u.startsWith("[") ? m[2] : m[1]).replace(/var\(--[\w-]+\)/g, "T").replace(/_/g, " ");
   return { raw: RAW_IN_VALUE.test(v) };
@@ -359,9 +359,11 @@ function checkClosed(c, u, at) {
 const used = new Map(); // class -> [file:line]
 const inlineStyles = [], arbitrary = [], codeColors = [], icons = new Map(); // icons: size -> [file:line]
 const palette = [], sxRaw = [], codePx = [];
+const pairs = new Map(); // "text-gray-950 dark:text-white" -> count
 for (const file of appCode) {
   const lines = fs.readFileSync(file, "utf8").split("\n");
-  const isComp = /\.(tsx|jsx|vue|svelte|astro)$/.test(file);
+  const isComp = /\.(tsx|jsx|mdx|vue|svelte|astro)$/.test(file);
+  let fence = false; // inside a ``` block of an .mdx page (code shown to readers)
   let sample = false; // inside a code sample of the docs (<Code>{`...`})
   let inStyle = false; // inside a Vue / Svelte / Astro <style> block (read as CSS above)
   const skipped = new Set(); // lines of code samples and <style> blocks
@@ -371,6 +373,8 @@ for (const file of appCode) {
       if (inStyle) { skipped.add(i); if (/<\/style>/.test(l)) inStyle = false; return; }
       if (/<style\b/.test(l)) { skipped.add(i); inStyle = !/<\/style>/.test(l); return; }
     }
+    if (file.endsWith(".mdx") && /^\s*(```|~~~)/.test(l)) { fence = !fence; skipped.add(i); return; }
+    if (fence) { skipped.add(i); return; }
     const ticks = (l.replace(/\\`/g, "").match(/`/g) || []).length;
     if (sample) { skipped.add(i); if (ticks % 2) sample = false; return; }
     // sample: <Code>{`, code={`, or a multi-line string that starts like code (// , /*, <tag, import)
@@ -400,19 +404,22 @@ for (const file of appCode) {
   if (args.tailwind) for (const { s, line } of twClassLiterals(lines.join("\n"))) {
     if (skipped.has(line)) continue;
     const at = `${rel(file)}:${line + 1}`;
+    const lightOf = {}, darkOf = {};
     for (const c of s.split(/\s+/)) {
-      if (!c || c.includes("$") || c.endsWith("-") || /^[a-z_]\w*\.[a-z_]/i.test(c) || !/^[-!*@\w[]/.test(c)) continue;
+      if (!c || c.includes("$") || c.endsWith("-") || /^[a-z_]\w*\.[a-z_]/i.test(c) || !/^[-!*@\w[]/.test(c) || /^[A-Z][a-zA-Z]*$/.test(c)) continue; // Vercel: a name compared in clsx, not a class
       const u = twUtility(c);
       if (!u) continue;
       const arb = twArbitrary(u);
       if (arb) arbitrary.push({ c, at, raw: arb.raw });
-      if (TW_PALETTE.test(u)) palette.push({ c, at });
+      if (TW_PALETTE.test(u)) { palette.push({ c, at }); const v = splitVariants(c).slice(0, -1).join(":"); const k = u.match(/^[a-z]+(?:-offset)?/)[0]; (v === "dark" ? darkOf : v === "" ? lightOf : {})[k] = u; }
       checkClosed(c, u, at);
       const name = u.replace(/\/[\w.[\]]+$/, "");
       if (!dsClasses.has(name) && !appClasses.has(name) && (TW_KNOWN.test(name) || arb || /^[\w-]+-\(--[\w-]+\)$/.test(name))) continue; // known Tailwind utility
       if (!used.has(name)) used.set(name, []);
       used.get(name).push(at);
     }
+    // text-gray-950 dark:text-white on the same element = a role color written twice: one token would do.
+    for (const k of Object.keys(lightOf)) if (darkOf[k]) { const pair = `${lightOf[k]} dark:${darkOf[k]}`; pairs.set(pair, (pairs.get(pair) || 0) + 1); }
   }
 }
 if (args.tailwind) for (const file of dsFiles.filter((f) => CODE.test(f))) {
@@ -467,6 +474,7 @@ const rows = [
 ];
 const extra = [
   ["Tailwind palette colors in screens (bg-blue-500: use a role token)", args.tailwind ? palette.length : "n/a", sev(palette.length, "debt")],
+  ["  light/dark pairs written twice (one role token each)", args.tailwind ? pairs.size : "n/a", sev(pairs.size, "debt")],
   ["Classes off a closed scale (text-lg after --text-*: initial: not generated)", args.tailwind ? offScale.length : "n/a", sev(offScale.length, "blocking")],
   ["Arbitrary values inside DS components (w-[13px] in ui/: list them or fold into tokens)", args.tailwind ? dsArbitrary.length : "n/a", sev(dsArbitrary.length, "review")],
   ["sx= with hardcoded values (component library)", sxRaw.length, sev(sxRaw.length, "debt")],
@@ -511,7 +519,11 @@ if (icons.size) { h("Icon sizes (size=)"); for (const [n, at] of [...icons.entri
 if (arbitrary.length) { h("Tailwind arbitrary values"); for (const a of top([...arbitraryRaw, ...arbitrary.filter((x) => !x.raw)])) li(`${a.raw ? "HARDCODED " : ""}${a.c}  ${a.at}`); }
 if (offScale.length) { h("Classes off a closed scale (not generated)"); for (const o of top(offScale)) li(`${o.c}  ${o.at}  (${o.ns})`); }
 if (dsArbitrary.length) { h("Arbitrary values inside DS components"); for (const a of top(dsArbitrary)) li(`${a.c}  ${a.at}`); }
+const colorsPerFile = Object.entries(codeColors.reduce((m, c) => { const f = c.at.replace(/:\d+$/, ""); m[f] = (m[f] || 0) + 1; return m; }, {})).filter(([, n]) => n >= 30).sort((a, b) => b[1] - a[1]);
+if (colorsPerFile.length) { h("Files holding many colors (palette data or a demo? ignore them after asking)"); for (const [f, n] of colorsPerFile) li(`${f}: ${n}`); }
 if (codeColors.length) { h("Colors in code"); for (const c of top(codeColors)) li(`${c.at}  ${c.v}`); }
+const topPairs = [...pairs.entries()].sort((a, b) => b[1] - a[1]);
+if (topPairs.length) { h("Light/dark palette pairs (each = one role token to create, e.g. text-fg)"); for (const [p, n] of top(topPairs, 15)) li(`${p} x${n}`); }
 if (palette.length) { h("Tailwind palette colors in screens"); for (const p of top(palette)) li(`${p.c}  ${p.at}`); }
 if (sxRaw.length) { h("sx= with hardcoded values"); for (const s of top(sxRaw)) li(`${s.at}  ${s.body}`); }
 if (codePx.length) { h("px in code"); for (const p of top(codePx)) li(`${p.at}  ${p.v}`); }

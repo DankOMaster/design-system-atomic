@@ -15,6 +15,7 @@
 - Spacing: Tailwind's base 4 (`p-1` = 4px). Values: `1 2 3 4 6 8 12`; odd steps (`p-5`, `gap-7`) are a smell.
 - Radii: `--radius` drives `rounded-sm … rounded-4xl`. Use `md` controls, `lg` cards, `xl` dialogs.
 - Tailwind v3 (`tailwind.config.*`): same layers, in `theme.extend`; to close a scale, set `theme.fontSize` (not `extend`).
+- Tailwind without shadcn (no `components.json`): tokens = the CSS file with `@import "tailwindcss"`; DS = the shared components folder. Often no role colors at all: screens write `text-gray-900 dark:text-white` everywhere. The audit lists these light/dark pairs by count: each frequent pair becomes one role token (value in `:root` and `.dark`, mapped in `@theme inline`), so `text-gray-900 dark:text-white` becomes `text-fg`. Start with the top pairs; they cover most screens.
 
 ## Components
 - shadcn copies source into the project: those files ARE the DS. Edit them; don't wrap them in a 2nd layer.
