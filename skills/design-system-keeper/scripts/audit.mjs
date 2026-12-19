@@ -110,7 +110,7 @@ const STYLE = /\.(css|scss)$/;
 const dsCss = dsFiles.filter((f) => STYLE.test(f));
 const appFiles = [...new Set(args.app.flatMap((d) => walk(d)))].filter((f) => !dsSet.has(f));
 const appCss = appFiles.filter((f) => STYLE.test(f) && !tokenSet.has(f));
-const appCode = appFiles.filter((f) => CODE.test(f));
+const appCode = appFiles.filter((f) => CODE.test(f) && !tokenSet.has(f)); // a theme file (theme.ts) given as tokens holds raw values on purpose
 const rel = (f) => path.relative(process.cwd(), f);
 
 // --- CSS reading: selectors, declarations, @media, with line numbers.
@@ -391,13 +391,32 @@ function checkClosed(c, u, at) {
     else { const m = u.match(d.re); if (m && !allowed.has(m[1])) offScale.push({ c, at, ns }); }
   }
 }
+// Style objects written in code: sx={{...}}, style={{...}}, styled(X)({...}) / styled(X)(({ theme }) => ({...})), on one line or many.
+function styleBlocks(t) {
+  const out = [];
+  const close = (from) => { const o = t[from], c = o === "{" ? "}" : ")"; let d = 0; for (let j = from; j < t.length; j++) { const ch = t[j]; if (ch === "'" || ch === '"' || ch === "`") { j++; while (j < t.length && t[j] !== ch) { if (t[j] === "\\") j++; j++; } continue; } if (ch === o) d++; else if (ch === c && --d === 0) return j; } return -1; };
+  for (const m of t.matchAll(/\b(sx|style)=\{|\bstyled\(/g)) {
+    let from = m.index + m[0].length - 1, end = close(from);
+    if (end < 0) continue;
+    if (m[0].startsWith("styled")) { if (t[end + 1] !== "(") continue; from = end + 1; end = close(from); if (end < 0) continue; }
+    out.push({ kind: m[1] || "styled", line: t.slice(0, m.index).split("\n").length - 1, startLine: t.slice(0, from).split("\n").length - 1, body: t.slice(from + 1, end) });
+  }
+  return out;
+}
+// Raw value inside a style object (theme values like p: 2, color: "primary.main", theme.spacing(1) are fine).
+// 0px is not a value; 1px on a border/outline is a hairline (tolerated, like in CSS).
+const styleRaw = (l) => { let x = l.replace(/^\s*\/\/.*$/, "").replace(/\$\{[^}]*\}/g, "T").replace(/(?<![\d.])0px\b/g, "0"); if (/border|outline|divider/i.test(x)) x = x.replace(/(?<![\d.])1px\b/g, "H"); return /["'`]#[0-9a-fA-F]{3,8}["'`\s]|\b(rgba?|hsla?|oklch)\(\s*[\d.]|["'`\s(]-?\d*\.?\d+px\b|\b(fontSize|fontWeight|zIndex|letterSpacing)\s*:\s*-?\d/.test(x); };
+// Library state classes (Mui-selected, MuiButton-root, chakra-*, mantine-*, ant-*) come from the component library.
+const LIB_CLASS = /^(Mui[A-Z-]|chakra-|mantine-|ant-)/;
 const used = new Map(); // class -> [file:line]
 const inlineStyles = [], arbitrary = [], codeColors = [], icons = new Map(); // icons: size -> [file:line]
 const palette = [], sxRaw = [], codePx = [];
 const pairs = new Map(); // "text-gray-950 dark:text-white" -> count
 for (const file of appCode) {
   const lines = readCode(file).split("\n");
-  const isComp = /\.(tsx|jsx|mdx|md|vue|svelte|astro)$/.test(file);
+  const isComp = /\.(tsx|jsx|mdx|md|vue|svelte|astro)$/.test(file) || (/\.[jt]s$/.test(file) && /from\s+["'](react|@mui\/|@emotion\/|styled-components|@chakra-ui\/|@mantine\/)/.test(lines.join("\n"))); // React in .js
+  const blocks = styleBlocks(lines.join("\n"));
+  const styleAt = new Map(blocks.filter((b) => b.kind === "style").map((b) => [b.line, b]));
   let fence = false; // inside a ``` block of an .mdx page (code shown to readers)
   let sample = false; // inside a code sample of the docs (<Code>{`...`})
   let inStyle = false; // inside a Vue / Svelte / Astro <style> block (read as CSS above)
@@ -423,19 +442,17 @@ for (const file of appCode) {
     }
     const noStrings = l.replace(/"(?:[^"\\]|\\.)*"/g, '""');
     if (/\bstyle=\{\{|\bstyle="/.test(noStrings)) { // style= quoted inside a doc text: ignored
-      const body = (l.match(/style=\{\{(.*?)\}\}/) || l.match(/style="([^"]*)"/) || [, l])[1];
+      const body = styleAt.get(i)?.body.replace(/\s+/g, " ").replace(/^\{|\}$/g, "") || (l.match(/style=\{\{(.*?)\}\}/) || l.match(/style="([^"]*)"/) || [, l])[1];
       const bad = /(font|color|background|margin|padding|gap|border|radius|shadow)/i.test(body.replace(/"--[\w-]+"\s*:/g, ""));
       inlineStyles.push({ at, bad, body: body.trim().slice(0, 90) });
     }
-    if (/\bsx=\{\{/.test(noStrings)) { // MUI / Chakra / Theme UI: theme values fine, raw values not
-      const body = (l.match(/sx=\{\{(.*?)\}\}/) || [, l])[1];
-      if (/#[0-9a-fA-F]{3,8}\b|\d+px\b|\b(rgba?|hsla?|oklch)\(/.test(body)) sxRaw.push({ at, body: body.trim().slice(0, 90) });
-    }
     if (isComp) {
-      for (const m of l.matchAll(/(?<!\b(?:href|to|id|hash|path|link|url|anchor)\s*[=:]\s*\{?\s*)["'`](#[0-9a-fA-F]{3,8}|(?:oklch|rgba?|hsla?)\([^)]*\))["'`]/gi)) if (/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$|\(/i.test(m[1])) codeColors.push({ at, v: m[1] });
+      for (const m of l.matchAll(/(?<!\b(?:href|to|id|hash|path|link|url|anchor)\s*[=:]\s*\{?\s*)["'`](#[0-9a-fA-F]{3,8}|(?:oklch|rgba?|hsla?)\([^)]*\))["'`]/gi)) if (!/\$\{|var\(/.test(m[1]) && /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$|\(/i.test(m[1])) codeColors.push({ at, v: m[1] });
       for (const m of l.matchAll(/["'`](-?\d*\.?\d+px)["'`]/g)) if (!/^-?0?\.?0+px$/.test(m[1])) codePx.push({ at, v: m[1] });
     }
   });
+  // sx / styled() objects (MUI, Chakra, Emotion): every line, not only the first.
+  for (const b of blocks.filter((x) => x.kind !== "style")) b.body.split("\n").forEach((l, k) => { const n = b.startLine + k; if (!skipped.has(n) && styleRaw(l)) sxRaw.push({ at: `${rel(file)}:${n + 1}`, body: l.trim().slice(0, 90) }); });
   if (args.tailwind) for (const { s, line } of twClassLiterals(lines.join("\n"))) {
     if (skipped.has(line)) continue;
     const at = `${rel(file)}:${line + 1}`;
@@ -471,7 +488,7 @@ if (args.tailwind) for (const file of dsFiles.filter((f) => CODE.test(f))) {
 }
 const notDs = [...used.entries()].filter(([c]) => !dsClasses.has(c));
 const maison = notDs.filter(([c]) => appClasses.has(c));
-const unknown = notDs.filter(([c]) => !appClasses.has(c));
+const unknown = notDs.filter(([c]) => !appClasses.has(c) && !LIB_CLASS.test(c));
 const arbitraryRaw = arbitrary.filter((a) => a.raw);
 const offIcons = [...icons.keys()].filter((n) => !args.icons.includes(n));
 
@@ -513,7 +530,7 @@ const extra = [
   ["  light/dark pairs written twice (one role token each)", args.tailwind ? pairs.size : "n/a", sev(pairs.size, "debt")],
   ["Classes off a closed scale (text-lg after --text-*: initial: not generated)", args.tailwind ? offScale.length : "n/a", sev(offScale.length, "blocking")],
   ["Arbitrary values inside DS components (w-[13px] in ui/: list them or fold into tokens)", args.tailwind ? dsArbitrary.length : "n/a", sev(dsArbitrary.length, "review")],
-  ["sx= with hardcoded values (component library)", sxRaw.length, sev(sxRaw.length, "debt")],
+  ["sx= / styled() with hardcoded values (component library)", sxRaw.length, sev(sxRaw.length, "debt")],
   ["px written in code (\"13px\")", codePx.length, sev(codePx.length, "review")],
   ["Vue / Svelte / Astro / HTML files with a <style> block (read as app CSS)", sfcStyled.length, ""],
 ];
@@ -551,7 +568,7 @@ if (undefinedList.length) { h("Tokens used but defined in no given file"); li(un
 if (copied.length) { h("Classes copied in several screen files"); for (const x of top(copied, 40)) li(`.${x.c} in ${x.files.length} files${x.differ ? `, ${x.variants} DIFFERENT versions` : ", same rules"} (${x.files.slice(0, 3).map(rel).join(", ")}${x.files.length > 3 ? ", ..." : ""})`); }
 if (dsOverridden.length) { h("DS components restyled by screens"); for (const x of top(dsOverridden, 40)) li(`.${x.c} (${x.files.slice(0, 3).map(rel).join(", ")}${x.files.length > 3 ? ", ..." : ""})`); }
 if (unknown.length) { h(args.tailwind ? "Unknown classes (typo, or CSS not given)" : "Unknown classes (Tailwind, typo, or CSS not given)"); for (const [c, at] of top(unknown, 40)) li(`${c} x${at.length} (${at[0]})`); }
-if (inlineStyles.length) { h("style= in code"); for (const s of top(inlineStyles, 30)) li(`${s.bad ? "DEFECT " : ""}${s.at}  ${s.body}`); }
+if (inlineStyles.length) { h("style= in code"); for (const s of top(inlineStyles.sort((a, b) => b.bad - a.bad), 30)) li(`${s.bad ? "DEFECT " : ""}${s.at}  ${s.body}`); }
 if (icons.size) { h("Icon sizes (size=)"); for (const [n, at] of [...icons.entries()].sort((a, b) => b[1].length - a[1].length)) li(`${args.icons.includes(n) ? "" : "OFF SCALE "}${n} px x${at.length} (${at[0]})`); }
 if (arbitrary.length) { h("Tailwind arbitrary values"); for (const a of top([...arbitraryRaw, ...arbitrary.filter((x) => !x.raw)])) li(`${a.raw ? "HARDCODED " : ""}${a.c}  ${a.at}`); }
 if (offScale.length) { h("Classes off a closed scale (not generated)"); for (const o of top(offScale)) li(`${o.c}  ${o.at}  (${o.ns})`); }
@@ -562,7 +579,7 @@ if (codeColors.length) { h("Colors in code"); for (const c of top(codeColors)) l
 const topPairs = [...pairs.entries()].sort((a, b) => b[1] - a[1]);
 if (topPairs.length) { h("Light/dark palette pairs (each = one role token to create, e.g. text-fg)"); for (const [p, n] of top(topPairs, 15)) li(`${p} x${n}`); }
 if (palette.length) { h("Tailwind palette colors in screens"); for (const p of top(palette)) li(`${p.c}  ${p.at}`); }
-if (sxRaw.length) { h("sx= with hardcoded values"); for (const s of top(sxRaw)) li(`${s.at}  ${s.body}`); }
+if (sxRaw.length) { h("sx= / styled() with hardcoded values"); for (const s of top(sxRaw)) li(`${s.at}  ${s.body}`); }
 if (codePx.length) { h("px in code"); for (const p of top(codePx)) li(`${p.at}  ${p.v}`); }
 h("Result");
 li(`${blocking} blocking defect(s).` + (args.strict ? (blocking ? " Exit 1 (--strict)." : " Exit 0.") : " Report only (exit 0); add --strict to fail on blocking defects."));

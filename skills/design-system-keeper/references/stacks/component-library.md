@@ -18,6 +18,7 @@ The library IS the component layer. The DS = its theme + rules on how screens us
 - Wrapper components only to fix props (e.g. `<StatusChip status="success">`), not to restyle.
 
 ## Screens
-- `sx` / `style` / `css` props: layout only (margin, gap, grid, width), using theme values (`sx={{ mt: 2 }}`, `p: 'md'`). A color, font size or px in `sx` = defect (the audit reports `sx=` with hardcoded values).
+- `sx` / `style` / `css` props: layout only (margin, gap, grid, width), using theme values (`sx={{ mt: 2 }}`, `p: 'md'`). A color, font size or px in `sx` = defect.
+- Audit: give the theme file as `tokens` (`"tokens": ["src/theme.ts"]`), its raw values are allowed. The audit reads every line of `sx={{ }}` and `styled(X)({ })` objects; `0px`, a `1px` border and colors built from the theme (`rgba(${theme.vars...})`) are fine. Library classes (`Mui-selected`, `chakra-*`) are not unknown. `.js` files that import React or the library are read as components.
 - No `!important` against the library: change its theme.
 - Recipes: `../recipes.md` (map each part to the library's component).
