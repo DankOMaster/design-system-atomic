@@ -24,7 +24,7 @@ Test: switching to dark or changing the brand touches only the Role layer. A `.d
 ## Reading width in ch
 - Width of running text (article, intro, form, search) in `ch`, never in px: it follows the text size. One token (`--measure`).
 - 1ch = width of the digit "0", wider than an average letter. Inter (sans serif): 56ch ≈ 75 letters per line, 68ch ≈ 90 (measured 20/12/2026 at 18 px: 73 and 87).
-- Aim for 45 to 75 letters per line (WCAG 1.4.8: 80 at most).
+- Aim for 45 to 75 letters per line (WCAG 1.4.8, level AAA: 80 at most).
 - Before validating: count letters per line on the page, not ch in the code.
 
 ## Single source
