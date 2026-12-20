@@ -30,6 +30,7 @@ Analogy: a box of Lego. Every screen is built from the pieces in the box. Missin
 | A DS inspired by a site, a logo or a few words (inspiration, never a copy of the brand) | `references/extract.md` |
 | Add to the DS, new screen, exception | `references/governance.md` |
 | Hand off to devs, `DESIGN.md`, CI check | `references/handoff.md` |
+| Doc page of the DS (`/design-system`), "colors in bulk" | `references/docs.md` |
 
 ## Done when (DS "complete")
 - Audit: 0 hardcoded values outside tokens, 0 duplicate tokens, 0 one-off classes not listed in Exceptions.
