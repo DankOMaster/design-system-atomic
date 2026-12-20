@@ -43,7 +43,12 @@ body { margin: 0; font-family: var(--font-sans); font-size: var(--font-size-sm);
 .ds-item[aria-current="page"] svg { color: var(--color-action); }
 .ds-ok { margin-left: auto; font-size: var(--font-size-xs); padding: 0 var(--space-2); border-radius: var(--radius-full); background: var(--color-success-muted); color: var(--color-success); }
 .ds-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); color: var(--color-text-muted); font-size: var(--font-size-xs); }
-.ds-foot button { font: inherit; color: var(--color-text); background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-1) var(--space-3); cursor: pointer; }
+.ds-switch { all: unset; display: inline-flex; align-items: center; gap: var(--space-2); color: var(--color-text); cursor: pointer; }
+.ds-switch:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: var(--radius-md); }
+.ds-track { position: relative; width: 2.25rem; height: 1.25rem; border-radius: var(--radius-full); background: var(--color-text-muted); transition: background var(--duration-fast); }
+.ds-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: calc(1.25rem - 4px); height: calc(1.25rem - 4px); border-radius: var(--radius-full); background: var(--color-bg); box-shadow: var(--shadow-sm); transition: transform var(--duration-fast); }
+.ds-switch[aria-checked="true"] .ds-track { background: var(--color-action); }
+.ds-switch[aria-checked="true"] .ds-track::after { transform: translateX(1rem); }
 svg { width: var(--icon-size-sm); height: var(--icon-size-sm); flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .ds-main { padding: var(--space-8) var(--space-12); min-width: 0; }
 .ds-crumbs { color: var(--color-text-muted); font-size: var(--font-size-xs); }
@@ -56,7 +61,7 @@ svg { width: var(--icon-size-sm); height: var(--icon-size-sm); flex: none; fill:
   .ds-menu { display: inline-flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); font: inherit; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
   .ds-main { padding: var(--space-4); }
 }
-@media (prefers-reduced-motion: reduce) { .ds-side, .ds-chev { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ds-side, .ds-chev, .ds-track, .ds-track::after { transition: none; } }
 </style>
 </head>
 <body>
@@ -88,7 +93,7 @@ svg { width: var(--icon-size-sm); height: var(--icon-size-sm); flex: none; fill:
     <div class="ds-brand"><span class="ds-logo" aria-hidden="true">P</span><div><b>Project</b><span>Design system · v1.0</span></div></div>
     <label class="ds-search"><svg><use href="#i-search"/></svg><input id="ds-q" type="search" placeholder="Search" aria-label="Search the design system"></label>
     <div class="ds-scroll" id="ds-nav"></div>
-    <div class="ds-foot"><span>Updated <time>2026-12-20</time></span><button type="button" id="ds-theme">Light / Dark</button></div>
+    <div class="ds-foot"><span>Updated <time>2026-12-20</time></span><button type="button" class="ds-switch" id="ds-theme" role="switch" aria-checked="false">Dark<span class="ds-track" aria-hidden="true"></span></button></div>
   </nav>
   <main class="ds-main" id="ds-main">
     <button class="ds-menu" type="button" id="ds-menu"><svg><use href="#i-menu"/></svg>Menu</button>
@@ -123,6 +128,14 @@ function render(q = '') {
       <div class="ds-items" id="g${gi}">${items.map(([id, label, ic]) => `<a class="ds-item" href="#${id}"${id === current ? ' aria-current="page"' : ''}>${icon(ic)}${label}${id === 'exceptions' ? `<span class="ds-ok">${EXCEPTIONS}</span>` : ''}</a>`).join('')}</div>
     </div>`;
   }).join('');
+  show();
+}
+// Navigation never rebuilds the nav: groups the reader opened stay open, scroll stays put.
+function show() {
+  const current = location.hash.slice(1) || GROUPS[0].items[0][0];
+  nav.querySelectorAll('.ds-item').forEach(a => a.getAttribute('href') === '#' + current ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const active = nav.querySelector('[aria-current="page"]')?.closest('.ds-group');
+  if (active && !active.hasAttribute('data-open')) { active.setAttribute('data-open', ''); active.firstElementChild.setAttribute('aria-expanded', 'true'); }
   const g = GROUPS.find(x => x.items.some(([id]) => id === current)), it = g.items.find(([id]) => id === current);
   document.getElementById('ds-crumbs').textContent = g.title;
   document.getElementById('ds-title').textContent = it[1];
@@ -134,12 +147,17 @@ nav.addEventListener('click', e => {
 });
 document.getElementById('ds-q').addEventListener('input', e => render(e.target.value.trim().toLowerCase()));
 document.getElementById('ds-menu').addEventListener('click', () => ds.toggleAttribute('data-menu'));
-document.getElementById('ds-theme').addEventListener('click', () => {
-  const root = document.documentElement, dark = root.dataset.theme === 'dark' || (!root.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
-  root.dataset.theme = dark ? 'light' : 'dark';
+// Light/dark switch: follows the system until flipped, then the choice is remembered.
+const themeSw = document.getElementById('ds-theme'), root = document.documentElement;
+const isDark = () => root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+if (localStorage.dsTheme) root.dataset.theme = localStorage.dsTheme;
+themeSw.setAttribute('aria-checked', isDark());
+themeSw.addEventListener('click', () => {
+  root.dataset.theme = localStorage.dsTheme = isDark() ? 'light' : 'dark';
+  themeSw.setAttribute('aria-checked', isDark());
 });
 addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); document.getElementById('ds-q').focus(); } });
-addEventListener('hashchange', () => render());
+addEventListener('hashchange', show);
 render();
 </script>
 </body>
