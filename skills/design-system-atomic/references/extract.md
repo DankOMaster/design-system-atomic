@@ -22,7 +22,7 @@ Write a short table, measured value → what it says:
 ## 3. Snap to closed scales (`tokens.md`)
 - Text: as many steps as the reference really uses (often 4 to 7). No display step the reference does not have: a quiet site stays quiet.
   - Names past `xl`: `2xl`, `3xl`, `display`.
-  - Phone sizes (`summary.md` gives both): large steps shrink in ONE `@media` block inside the token file, never in screen CSS.
+  - Phone sizes (`summary.md` gives both): large steps (display, H1, H2, section gap) become fluid, phone size as min, desktop size as max (`tokens.md`, Fluid sizes). Reading width: in ch (`tokens.md`).
 - Letter spacing, content max width, section gap, border width: base tokens when the reference uses them (`--tracking-tight`, `--content-max`, `--space-section`, `--border-width`).
 - Body text: the step the reference uses for paragraphs (14 px = `sm`); set it on `body` and say so in DESIGN.md.
 - Spacing: base 4; keep the measured large steps (section gaps).

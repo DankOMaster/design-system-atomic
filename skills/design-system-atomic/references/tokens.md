@@ -13,6 +13,20 @@ Test: switching to dark or changing the brand touches only the Role layer. A `.d
 - Aim for the default scales of the devs' stack (Tailwind: `text-sm`, `p-4`, `rounded-lg`); if a default changes, change it in `@theme`, once, documented.
 - Accepted computed values: width of a bar, position of a menu. They go through a variable (`style={{"--w": "40%"}}`), never a color or a text size.
 
+## Fluid sizes (large steps only)
+- Display, H1, H2 sizes and the section gap grow smoothly with the screen: `clamp(min rem, rem + vw, max rem)`, from a 360 px screen (min) to a 1240 px screen (max). Why: fewer rules per breakpoint, no sudden jump.
+  - Formula: slope = (max − min) / 880; `vw` = slope × 100; `rem` = (min − slope × 360) / 16 (sizes in px).
+  - Example 32 → 56 px: `clamp(2rem, 1.386rem + 2.727vw, 3.5rem)`.
+- Body text, labels and small spacing stay fixed.
+- The clamp lives in the token, never in screen CSS.
+- Export that refuses `clamp()` (lint, `DESIGN.md`): write the desktop size.
+
+## Reading width in ch
+- Width of running text (article, intro, form, search) in `ch`, never in px: it follows the text size. One token (`--measure`).
+- 1ch = width of the digit "0", wider than an average letter. Inter (sans serif): 56ch ≈ 75 letters per line, 68ch ≈ 90 (measured 20/12/2026 at 18 px: 73 and 87).
+- Aim for 45 to 75 letters per line (WCAG 1.4.8: 80 at most).
+- Before validating: count letters per line on the page, not ch in the code.
+
 ## Single source
 - One token file per layer (or just one). Never a 2nd file that redefines tokens further down the cascade (the `html:root` trick = symptom).
 - Changing what a name means (`--fs-md` 16 to 14) = rename, don't reuse.
