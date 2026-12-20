@@ -5,13 +5,20 @@
 
 /* 1. Closed scales: classes off the scale stop existing (text-lg, xl:...). */
 @theme {
-  /* Text: 12 / 14 / 16 / 20 / 24 px, each with its line height. */
+  /* Text: 12 / 14 / 16 / 20 / 24 px fixed, 3 large steps fluid (360 > 1240 px screen).
+     Line heights: unitless ratios, lower as text grows (Tailwind v4.3 and Material 3). */
   --text-*: initial;
-  --text-xs: 0.75rem;   --text-xs--line-height: 1rem;
-  --text-sm: 0.875rem;  --text-sm--line-height: 1.25rem;
-  --text-base: 1rem;    --text-base--line-height: 1.5rem;
-  --text-xl: 1.25rem;   --text-xl--line-height: 1.75rem;
-  --text-2xl: 1.5rem;   --text-2xl--line-height: 2rem;
+  --text-xs: 0.75rem;   --text-xs--line-height: 1.33;
+  --text-sm: 0.875rem;  --text-sm--line-height: 1.43;
+  --text-base: 1rem;    --text-base--line-height: 1.5;
+  --text-xl: 1.25rem;   --text-xl--line-height: 1.4;
+  --text-2xl: 1.5rem;   --text-2xl--line-height: 1.33;
+  --text-3xl: clamp(1.5rem, 1.295rem + 0.909vw, 2rem);       --text-3xl--line-height: 1.25;     /* 24 > 32, H2 */
+  --text-4xl: clamp(2rem, 1.693rem + 1.364vw, 2.75rem);      --text-4xl--line-height: 1.15;     /* 32 > 44, H1 */
+  --text-display: clamp(2.5rem, 2.091rem + 1.818vw, 3.5rem); --text-display--line-height: 1.1;  /* 40 > 56 */
+  --leading-reading: 1.6;   /* leading-reading: long articles */
+  --container-measure: 50ch; /* max-w-measure: reading column, check 45 to 75 letters per line */
+  --spacing-section: clamp(3rem, 1.773rem + 5.455vw, 6rem);  /* py-section: 48 > 96 */
 
   /* 3 widths: phone (no prefix), sm, md, lg. shadcn components use these three. */
   --breakpoint-*: initial;

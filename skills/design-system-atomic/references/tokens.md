@@ -13,6 +13,11 @@ Test: switching to dark or changing the brand touches only the Role layer. A `.d
 - Aim for the default scales of the devs' stack (Tailwind: `text-sm`, `p-4`, `rounded-lg`); if a default changes, change it in `@theme`, once, documented.
 - Accepted computed values: width of a bar, position of a menu. They go through a variable (`style={{"--w": "40%"}}`), never a color or a text size.
 
+## Line heights: ratios
+- Unitless ratio (`1.5`), never px, rem or %: a child with another size recomputes it (MDN `line-height`, 11/08/2026: unitless is "the preferred way"). Figma 150% = `1.5`.
+- Each text size carries its ratio; it falls as size grows. Starter: 12 px 1.33, 14 px 1.43, 16 px 1.5, 20 px 1.4, 24 px 1.33, H2 1.25, H1 1.15, display 1.1 (Tailwind v4.3 and Material 3 scales agree). Plus `reading` 1.6 for long articles.
+- `audit.mjs` flags a line-height token with a unit.
+
 ## Fluid sizes (large steps only)
 - Display, H1, H2 sizes and the section gap grow smoothly with the screen: `clamp(min rem, rem + vw, max rem)`, from a 360 px screen (min) to a 1240 px screen (max). Why: fewer rules per breakpoint, no sudden jump.
   - Formula: slope = (max − min) / 880; `vw` = slope × 100; `rem` = (min − slope × 360) / 16 (sizes in px).
@@ -23,7 +28,7 @@ Test: switching to dark or changing the brand touches only the Role layer. A `.d
 
 ## Reading width in ch
 - Width of running text (article, intro, form, search) in `ch`, never in px: it follows the text size. One token (`--measure`).
-- 1ch = width of the digit "0", wider than an average letter. Inter (sans serif): 56ch ≈ 75 letters per line, 68ch ≈ 90 (measured 20/12/2026 at 18 px: 73 and 87).
+- 1ch = width of the digit "0", wider than an average letter. Inter (sans serif): 56ch ≈ 75 letters per line, 68ch ≈ 90 (measured 20/12/2026 at 18 px: 73 and 87). System font on a Mac is wider per ch: 50ch ≈ 70 letters (starter value).
 - Aim for 45 to 75 letters per line (WCAG 1.4.8, level AAA: 80 at most).
 - Before validating: count letters per line on the page, not ch in the code.
 

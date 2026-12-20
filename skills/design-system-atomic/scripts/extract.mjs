@@ -302,7 +302,7 @@ L.push(`- hints: bg ${hints.bg ? hex(hints.bg) : "?"}, text ${hints.text ? hex(h
 L.push("", "## Type");
 for (const f of D.families) L.push(`- ${f.family}: ${f.share}% of text (stack: ${f.stack})`);
 L.push(`- loaded fonts: ${D.fonts.slice(0, 6).join("; ") || "none (system)"}`);
-L.push("", "| px desk / phone | weight | line h. | where |", "|---|---|---|---|");
+L.push("", "| px desk / phone | weight | line h. (ratio) | where |", "|---|---|---|---|");
 for (const s of D.styles.slice(0, 10)) {
   const ph = M.styles.filter((x) => x.family === s.family && x.weight === s.weight && x.tags.some((t) => s.tags.includes(t))).sort((a, b) => Math.abs(a.size - s.size) - Math.abs(b.size - s.size))[0];
   L.push(`| ${s.size} / ${ph ? ph.size : "-"} | ${s.weight}${s.upper ? " caps" : ""}${s.ls ? ` ls ${s.ls}em` : ""} | ${s.lh ?? "normal"} | ${s.tags.join(" ")} ${s.share}% "${s.sample.slice(0, 18)}" |`);

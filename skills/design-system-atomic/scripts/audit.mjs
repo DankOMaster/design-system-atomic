@@ -277,6 +277,9 @@ for (const [name, defs] of tokenDefs) {
   if (args.tokens.length && out.length) outsideTokens.push({ name, files: [...new Set(out.map((d) => d.file))] });
 }
 
+// Line heights as a length (24px, 1.5rem): a child with another size inherits the length, not the ratio.
+const lhUnit = [...tokenDefs].filter(([n]) => /line-?height|leading/i.test(n)).flatMap(([name, ds]) => ds.filter((d) => /\d(px|rem|em)\b/.test(d.value)).map((d) => ({ name, file: d.file, line: d.line, value: d.value })));
+
 // Alternate themes: base tokens they do not define. Fine when the theme loads on top of the base,
 // broken when it replaces it (the page loses those values).
 const baseNames = new Set([...tokenDefs].filter(([, ds]) => ds.some((d) => isRootDef(d) && tokenSet.has(d.file) && !themeSet.has(d.file))).map(([n]) => n));
@@ -599,6 +602,7 @@ const rows = [
   ["Colors written in code (tsx/jsx/vue/svelte/astro)", codeColors.length, sev(codeColors.length, "blocking")],
   ["Icon sizes off the scale (" + args.icons.join(", ") + " px)", offIcons.length, sev(offIcons.length, "debt")],
   ["!important", important.length, sev(important.length, "minor")],
+  ["Line-height tokens with a unit (write a ratio: 1.5)", lhUnit.length, sev(lhUnit.length, "debt")],
 ];
 const extra = [
   ["Tailwind palette colors in screens (bg-blue-500: use a role token)", args.tailwind ? palette.length : "n/a", sev(palette.length, "debt")],
@@ -639,6 +643,7 @@ if (rawReal.length) {
   h(`Examples (first ${Math.min(args.max, rawReal.length)})`); for (const r of top(rawReal)) li(`${rel(r.file)}:${r.line}  ${args.built ? r.sel.slice(0, 60) + "  " : ""}${r.prop}  ${r.kind}`);
 }
 if (breakpoints.size) { h("Breakpoints (px, min N+1 counted with N; names = SCSS mixins)"); li([...breakpoints.entries()].sort((a, b) => (isNaN(a[0]) - isNaN(b[0])) || a[0] - b[0] || String(a[0]).localeCompare(b[0])).map(([k, n]) => `${k} x${n}`).join(" · ")); }
+if (lhUnit.length) { h("Line-height tokens with a unit (ratio expected)"); for (const t of top(lhUnit)) li(`${t.name}: ${rel(t.file)}:${t.line} = ${t.value}`); }
 if (themeGaps.length) { h("Themes missing base tokens"); for (const t of themeGaps) li(`${rel(t.file)}: ${t.missing.length} missing (${t.missing.slice(0, 12).join(" ")}${t.missing.length > 12 ? " ..." : ""})`); }
 if (args.tokens.length && outsideTokens.length) { h("Tokens defined outside token files"); for (const t of top(outsideTokens, 40)) li(`${t.name}: ${t.files.map(rel).join(", ")}`); }
 if (maison.length && !args.built) { h("One-off classes"); for (const [c, at] of top(maison, 40)) li(`.${c} x${at.length} (${at[0]})`); }
