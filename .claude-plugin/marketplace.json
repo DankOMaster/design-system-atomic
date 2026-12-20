@@ -1,7 +1,11 @@
 {
   "name": "design-system-atomic-marketplace",
-  "owner": { "name": "design-system-atomic" },
-  "metadata": { "description": "Design system keeper plugin." },
+  "owner": {
+    "name": "adam-atomic-git"
+  },
+  "metadata": {
+    "description": "Design system keeper plugin."
+  },
   "plugins": [
     {
       "name": "design-system-atomic",

@@ -1,7 +1,11 @@
 {
   "name": "design-system-atomic",
-  "version": "0.1.0",
-  "description": "Build and keep a clean design system in your own stack: golden rules, token and component guides, governance, handoff, and an audit script that flags hardcoded values and duplicate tokens.",
+  "version": "1.0.0",
+  "description": "Build and keep a clean design system in your own stack: golden rules, token and component guides, a starter, recipes, governance, handoff, an audit script that flags hardcoded values and duplicate tokens, and a way to take the measurements of a site you like.",
   "license": "MIT",
-  "keywords": ["design-system", "tokens", "tailwind", "shadcn", "audit"]
+  "keywords": ["design-system", "tokens", "tailwind", "shadcn", "audit"],
+  "author": {
+    "name": "adam-atomic-git",
+    "url": "https://github.com/adam-atomic-git"
+  }
 }
