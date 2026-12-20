@@ -7,6 +7,18 @@ Goal: anyone reads the DS page like a painter's swatch book, nothing in bulk.
 - Names and uses are written in the page, in the reader's language (one dictionary: token -> name, use).
 - Build fails if a token is shown nowhere, shown twice, or has no name: nothing slips into a raw list.
 
+## Page shell (every DS, same structure)
+- Start from `starter/doc-page.html`; link the project's tokens: the shell reads only DS tokens, so it takes each project's look. No project style yet: the starter tokens are the generic look.
+- One side nav, no top nav. Phone: drawer behind one Menu button.
+- Nav top: project logo + "Design system · version", then a search field (Cmd/Ctrl+K).
+- Groups, in this order: Get started (overview, rules) · Foundations · Components · Blocks · Layout · For developers (tokens, `DESIGN.md`, Exceptions with its count).
+- Accordion: only the current group is open; each group shows its item count. No separator lines: spacing and bold titles split groups.
+- Icons on items only, never on group titles.
+- Active item: muted fill, readable text (never a color under 4.5:1 as text).
+- Nav built from one list fed by the DS: an element missing from the nav = build fails.
+- Footer of the nav: update date + light/dark switch.
+- One page per element, same order inside: name, class, role, when not to use, live demo, code.
+
 ## Colors
 - Palette first: one row per hue, light -> dark. Each swatch: name, hex, the roles that read it (computed).
 - Roles next, by family, each with a title and a one-line rule:

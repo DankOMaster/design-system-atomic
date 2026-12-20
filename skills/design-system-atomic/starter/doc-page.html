@@ -1,0 +1,146 @@
+<!doctype html>
+<!--
+  DS doc page shell: one side nav, no top nav. Copy it, then:
+  1. Link the project's own token file (and component CSS): the nav takes the project's look by itself.
+  2. Fill GROUPS from the DS (one entry per foundation, component, block…). Never type the nav by hand.
+  3. Translate the labels into the reader's language. Replace the demo <main> content with the real pages.
+  Rules: references/docs.md § Page shell. Icons: Lucide (ISC), inline.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Design system</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+/* Shell only. Every value is a DS token: the nav looks like the project. */
+body { margin: 0; font-family: var(--font-sans); font-size: var(--font-size-sm); line-height: var(--line-height-sm); background: var(--color-bg); color: var(--color-text); }
+.ds { display: grid; grid-template-columns: 16.5rem 1fr; min-height: 100vh; }
+.ds-side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; background: var(--color-surface-muted); border-right: 1px solid var(--color-border); }
+.ds-brand { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); }
+.ds-brand b { display: block; }
+.ds-brand div span { color: var(--color-text-muted); font-size: var(--font-size-xs); }
+.ds-logo { width: var(--control-height-sm); height: var(--control-height-sm); border-radius: var(--radius-md); background: var(--color-action); color: var(--color-on-action); display: grid; place-items: center; font-weight: var(--font-weight-bold); }
+.ds-search { margin: 0 var(--space-3) var(--space-2); display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); height: var(--control-height-sm); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg); color: var(--color-text-muted); }
+.ds-search input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; color: var(--color-text); outline: none; }
+.ds-search:focus-within { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.ds-scroll { flex: 1; overflow-y: auto; padding: var(--space-1) var(--space-2) var(--space-3); }
+/* Accordion, no separator lines: groups are told apart by spacing and bold titles. No icon on groups. */
+.ds-group { margin-bottom: var(--space-1); }
+.ds-group > button { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); font-weight: var(--font-weight-bold); cursor: pointer; }
+.ds-group > button:focus-visible { outline: 2px solid var(--color-focus); }
+.ds-count { margin-left: auto; color: var(--color-text-muted); font-size: var(--font-size-xs); font-weight: var(--font-weight-normal); font-variant-numeric: tabular-nums; }
+.ds-chev { color: var(--color-text-muted); transition: transform var(--duration-fast); }
+.ds-group[data-open] .ds-chev { transform: rotate(90deg); }
+.ds-items { display: none; padding-bottom: var(--space-2); }
+.ds-group[data-open] .ds-items { display: block; }
+/* Items carry the icons. Active item: muted fill, text stays readable (never a color under 4.5:1). */
+.ds-item { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); color: var(--color-text-muted); text-decoration: none; }
+.ds-item:hover { color: var(--color-text); }
+.ds-item:focus-visible { outline: 2px solid var(--color-focus); }
+.ds-item[aria-current="page"] { background: var(--color-surface); color: var(--color-text); font-weight: var(--font-weight-bold); box-shadow: var(--shadow-sm); }
+.ds-item[aria-current="page"] svg { color: var(--color-action); }
+.ds-ok { margin-left: auto; font-size: var(--font-size-xs); padding: 0 var(--space-2); border-radius: var(--radius-full); background: var(--color-success-muted); color: var(--color-success); }
+.ds-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); color: var(--color-text-muted); font-size: var(--font-size-xs); }
+.ds-foot button { font: inherit; color: var(--color-text); background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-1) var(--space-3); cursor: pointer; }
+svg { width: var(--icon-size-sm); height: var(--icon-size-sm); flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.ds-main { padding: var(--space-8) var(--space-12); min-width: 0; }
+.ds-crumbs { color: var(--color-text-muted); font-size: var(--font-size-xs); }
+.ds-menu { display: none; }
+/* Phone: the side nav becomes a drawer opened by one Menu button. */
+@media (max-width: 900px) {
+  .ds { grid-template-columns: 1fr; }
+  .ds-side { position: fixed; inset: 0 auto 0 0; width: min(18rem, 85vw); z-index: var(--z-dialog); transform: translateX(-100%); transition: transform var(--duration-normal); }
+  .ds[data-menu] .ds-side { transform: none; box-shadow: var(--shadow-md); }
+  .ds-menu { display: inline-flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); font: inherit; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
+  .ds-main { padding: var(--space-4); }
+}
+@media (prefers-reduced-motion: reduce) { .ds-side, .ds-chev { transition: none; } }
+</style>
+</head>
+<body>
+<svg style="display: none">
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 0 0 0 20c1 0 1.5-.7 1.5-1.5 0-.4-.2-.8-.4-1-.3-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a6 6 0 0 0 6-6c0-5-4.5-9-10-9z"/></symbol>
+  <symbol id="i-type" viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></symbol>
+  <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M21.3 15.3 8.7 2.7a1 1 0 0 0-1.4 0L2.7 7.3a1 1 0 0 0 0 1.4l12.6 12.6a1 1 0 0 0 1.4 0l4.6-4.6a1 1 0 0 0 0-1.4zM7.5 10.5l2-2M10.5 13.5l2-2M13.5 16.5l2-2"/></symbol>
+  <symbol id="i-square" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/></symbol>
+  <symbol id="i-move" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-shapes" viewBox="0 0 24 24"><circle cx="7" cy="7" r="4"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="M17 3l4 7h-8z"/></symbol>
+  <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M4 4l7 17 2.5-7.5L21 11z"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.6 2.6 21.4 11.4a2 2 0 0 1 0 2.8l-7.2 7.2a2 2 0 0 1-2.8 0L2.6 12.6V2.6z"/><circle cx="7.5" cy="7.5" r="1"/></symbol>
+  <symbol id="i-input" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M7 10v4"/></symbol>
+  <symbol id="i-card" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></symbol>
+  <symbol id="i-layout" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/></symbol>
+</svg>
+
+<div class="ds" id="ds">
+  <nav class="ds-side" aria-label="Design system">
+    <div class="ds-brand"><span class="ds-logo" aria-hidden="true">P</span><div><b>Project</b><span>Design system · v1.0</span></div></div>
+    <label class="ds-search"><svg><use href="#i-search"/></svg><input id="ds-q" type="search" placeholder="Search" aria-label="Search the design system"></label>
+    <div class="ds-scroll" id="ds-nav"></div>
+    <div class="ds-foot"><span>Updated <time>2026-12-20</time></span><button type="button" id="ds-theme">Light / Dark</button></div>
+  </nav>
+  <main class="ds-main" id="ds-main">
+    <button class="ds-menu" type="button" id="ds-menu"><svg><use href="#i-menu"/></svg>Menu</button>
+    <div class="ds-crumbs" id="ds-crumbs"></div>
+    <h1 id="ds-title"></h1>
+    <p>Demo content: replace with the real page.</p>
+  </main>
+</div>
+
+<script>
+// Single list: the nav, its counts and the search are built from it. Same order on every DS.
+const GROUPS = [
+  { title: 'Get started', items: [['overview', 'Overview', 'book'], ['rules', 'Rules', 'file']] },
+  { title: 'Foundations', items: [['colors', 'Colors', 'palette'], ['typography', 'Typography', 'type'], ['spacing', 'Spacing', 'ruler'], ['shapes', 'Shapes and shadows', 'square'], ['motion', 'Motion', 'move'], ['icons', 'Icons', 'shapes']] },
+  { title: 'Components', items: [['button', 'Button', 'cursor'], ['badge', 'Badge', 'tag'], ['field', 'Field', 'input'], ['card', 'Card', 'card']] },
+  { title: 'Blocks', items: [['faq', 'FAQ', 'help'], ['table', 'Table', 'table']] },
+  { title: 'Layout', items: [['page', 'Page and grid', 'layout']] },
+  { title: 'For developers', items: [['tokens', 'Tokens', 'code'], ['design-md', 'DESIGN.md', 'file'], ['exceptions', 'Exceptions', 'alert']] },
+];
+const EXCEPTIONS = 0;
+const nav = document.getElementById('ds-nav'), ds = document.getElementById('ds');
+const icon = n => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;
+
+function render(q = '') {
+  const current = location.hash.slice(1) || GROUPS[0].items[0][0];
+  nav.innerHTML = GROUPS.map((g, gi) => {
+    const items = g.items.filter(([, label]) => label.toLowerCase().includes(q));
+    if (!items.length) return '';
+    const open = q || items.some(([id]) => id === current);
+    return `<div class="ds-group"${open ? ' data-open' : ''}>
+      <button type="button" aria-expanded="${!!open}" aria-controls="g${gi}">${g.title}<span class="ds-count">${g.items.length}</span><svg class="ds-chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+      <div class="ds-items" id="g${gi}">${items.map(([id, label, ic]) => `<a class="ds-item" href="#${id}"${id === current ? ' aria-current="page"' : ''}>${icon(ic)}${label}${id === 'exceptions' ? `<span class="ds-ok">${EXCEPTIONS}</span>` : ''}</a>`).join('')}</div>
+    </div>`;
+  }).join('');
+  const g = GROUPS.find(x => x.items.some(([id]) => id === current)), it = g.items.find(([id]) => id === current);
+  document.getElementById('ds-crumbs').textContent = g.title;
+  document.getElementById('ds-title').textContent = it[1];
+}
+nav.addEventListener('click', e => {
+  const b = e.target.closest('.ds-group > button');
+  if (b) { const grp = b.parentElement; grp.toggleAttribute('data-open'); b.setAttribute('aria-expanded', grp.hasAttribute('data-open')); }
+  if (e.target.closest('.ds-item')) ds.removeAttribute('data-menu');
+});
+document.getElementById('ds-q').addEventListener('input', e => render(e.target.value.trim().toLowerCase()));
+document.getElementById('ds-menu').addEventListener('click', () => ds.toggleAttribute('data-menu'));
+document.getElementById('ds-theme').addEventListener('click', () => {
+  const root = document.documentElement, dark = root.dataset.theme === 'dark' || (!root.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+  root.dataset.theme = dark ? 'light' : 'dark';
+});
+addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); document.getElementById('ds-q').focus(); } });
+addEventListener('hashchange', () => render());
+render();
+</script>
+</body>
+</html>

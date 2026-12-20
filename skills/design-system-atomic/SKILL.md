@@ -13,7 +13,8 @@ Analogy: a box of Lego. Every screen is built from the pieces in the box. Missin
 3. **Otherwise, a written exception**: Exceptions page (what, where, why, how to fold it in later). Target: 0. An unwritten exception is a defect.
 4. **Single source**: each value is defined in ONE place. Two files defining the same token = defect, even if the cascade "works".
 5. **The DS speaks the devs' language**: tokens and components in their stack (e.g. Tailwind `@theme` + shadcn components with variants). Never change the stack: translation is where exceptions are born.
-6. **Checked by a machine**: `scripts/audit.mjs` (+ the project's linter). A rule only reviewed by eye ends up bypassed.
+6. **Always seen**: creating or changing a DS ends with its doc page open in a real browser (live `noindex` page on the project site if it has one, else local) and its link given to the user. Unseen = not done.
+7. **Checked by a machine**: `scripts/audit.mjs` (+ the project's linter). A rule only reviewed by eye ends up bypassed.
 
 ## Before anything
 - Read the project's design rules and current plan (`CLAUDE.md`, `DESIGN.md`, design docs, plan files).
@@ -30,9 +31,10 @@ Analogy: a box of Lego. Every screen is built from the pieces in the box. Missin
 | A DS inspired by a site, a logo or a few words (inspiration, never a copy of the brand) | `references/extract.md` |
 | Add to the DS, new screen, exception | `references/governance.md` |
 | Hand off to devs, `DESIGN.md`, CI check | `references/handoff.md` |
-| Doc page of the DS (`/design-system`), "colors in bulk" | `references/docs.md` |
+| Doc page of the DS (`/design-system`), "colors in bulk", side nav | `references/docs.md` + `starter/doc-page.html` |
 
 ## Done when (DS "complete")
 - Audit: 0 hardcoded values outside tokens, 0 duplicate tokens, 0 one-off classes not listed in Exceptions.
 - Each component has its spec (`references/components.md`).
+- Doc page built on `starter/doc-page.html`, checked in a browser (desktop + 390 px), link given.
 - Dev test: a fresh subagent with only the DS rebuilds an existing screen without questions or new classes.
