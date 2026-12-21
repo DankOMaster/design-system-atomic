@@ -11,13 +11,15 @@ When: the site or app is already built and drifts (3 card styles, 2 grays, 6 bre
 ## 1. Starting point
 - Stack: `detect.md`. Audit: `audit.md` on the whole code (shared CSS reaches every page); save its counts in the project plan (the baseline, they may only go down). No DS yet: `"ds": []` in `ds.config.json`.
 - Serve the site locally and use the URL the server prints (a busy port moves it silently). Add `snaps/` and `harvest/` to `.gitignore`: screenshots weigh tens of MB.
-- Pages: one per template (home, list, detail, article, form, legal, 404). A 200-page site has 6 to 10 templates; this list is used for every screenshot.
+- Pages: one per template (home, list, detail, article, form, legal, 404). A 200-page site has 6 to 10 templates; this list is used for every screenshot and the harvest.
+  - `<skill folder>` = the folder holding this skill's `SKILL.md`. Write the URLs as separate arguments, never one quoted string (zsh does not split it: the scripts get one URL and stop on HTTP 404).
 - Find what moves on its own (carousel, random order, date, ad): `node <skill folder>/scripts/snap.mjs <urls> --out snaps/try-1`, then the same with `--out snaps/try-2 --against snaps/try-1`. Red areas = moving content: find the element under the red in `*.diff.png` (slider, `data-random…`), add `--hide "<selector>"`, run a fresh pair (`try-3`, then `try-4 --against try-3`) until it says "No change".
+- `try-*` folders are only for this: move them to the trash once stable.
 - Then the reference, with those `--hide`: `snap.mjs <urls> --hide ... --out snaps/before` (1440 and 390 px). Keep the same `--hide` for every later run.
 - A page cut at `--max-height` (warning in the report) is not compared below the cut: raise it.
 
 ## 2. Harvest what the site already uses
-- `node <skill folder>/scripts/extract.mjs <template urls> --out harvest`: values as drawn on all those pages, counted together, close colors merged.
+- `node <skill folder>/scripts/extract.mjs <template urls> --out harvest`: values as drawn on all those pages, counted together, close colors merged. Moving content found above is counted too: the counts are a guide, the code decides.
 - The audit gives where each raw value sits in the code (`file:line`).
 - **Tokens are not a DS.** A site can write everything through variables and still hold 5 weights, 17 spacing steps and 8 shadows. Read the audit section "Token scales": each family marked OVER is drift to fold, even with 0 hardcoded values. "Same value under several token names": merge names that mean the same thing.
 - Go through every family, from the audit and the harvest together: colors, font families, weights, text sizes (with line height), letter spacing, spacing, radii, shadows, borders, widths, opacities, durations and easings, z-index, breakpoints, icon and logo sizes, link style (underline, weight, hover).
