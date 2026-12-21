@@ -9,15 +9,18 @@ When: the site or app is already built and drifts (3 card styles, 2 grays, 6 bre
 - Old CSS and DS live side by side until the last batch. Never a big-bang rewrite.
 
 ## 1. Starting point
-- Stack: `detect.md`. Audit: `audit.md`; save its counts in the project plan (the baseline, they may only go down).
+- Stack: `detect.md`. Audit: `audit.md` on the whole code (shared CSS reaches every page); save its counts in the project plan (the baseline, they may only go down). No DS yet: `"ds": []` in `ds.config.json`.
+- Serve the site locally and use the URL the server prints (a busy port moves it silently). Add `snaps/` and `harvest/` to `.gitignore`: screenshots weigh tens of MB.
 - Pages: one per template (home, list, detail, article, form, legal, 404). A 200-page site has 6 to 10 templates; this list is used for every screenshot.
-- Find what moves on its own (carousel, random order, date, ad): `node <skill folder>/scripts/snap.mjs <urls> --out snaps/try-1`, then the same with `--out snaps/try-2 --against snaps/try-1`. Red areas = moving content: add `--hide "<selector>"` to both runs until it says "No change".
+- Find what moves on its own (carousel, random order, date, ad): `node <skill folder>/scripts/snap.mjs <urls> --out snaps/try-1`, then the same with `--out snaps/try-2 --against snaps/try-1`. Red areas = moving content: find the element under the red in `*.diff.png` (slider, `data-random…`), add `--hide "<selector>"`, run a fresh pair (`try-3`, then `try-4 --against try-3`) until it says "No change".
 - Then the reference, with those `--hide`: `snap.mjs <urls> --hide ... --out snaps/before` (1440 and 390 px). Keep the same `--hide` for every later run.
 - A page cut at `--max-height` (warning in the report) is not compared below the cut: raise it.
 
 ## 2. Harvest what the site already uses
 - `node <skill folder>/scripts/extract.mjs <template urls> --out harvest`: values as drawn on all those pages, counted together, close colors merged.
 - The audit gives where each raw value sits in the code (`file:line`).
+- **Tokens are not a DS.** A site can write everything through variables and still hold 5 weights, 17 spacing steps and 8 shadows. Read the audit section "Token scales": each family marked OVER is drift to fold, even with 0 hardcoded values. "Same value under several token names": merge names that mean the same thing.
+- Go through every family, from the audit and the harvest together: colors, font families, weights, text sizes (with line height), letter spacing, spacing, radii, shadows, borders, widths, opacities, durations and easings, z-index, breakpoints, icon and logo sizes, link style (underline, weight, hover).
 - Group into closed scales (`tokens.md`):
   - near colors become one (`#767676` and `#727272`: one muted text);
   - spacing off the 4 grid goes to the nearest step (6 and 9 → 8, 28 → 24 or 32);
@@ -29,7 +32,9 @@ When: the site or app is already built and drifts (3 card styles, 2 grays, 6 bre
 In the project plan file, source of truth for every batch:
 - **Values**: old value (count, where) → token.
 - **Pieces**: today's classes and components → DS component and variant. Example: `tool-card`, `blog-card`, `pick-card` → `.card` + `--media`. Same rules as `governance.md`: generalize, 2 uses.
+  - For each family, write how today's versions differ (3 shadows, 3 paddings, 3 title styles, 2 hovers): one base for all, a variant only for a difference used twice. Each difference dropped is a visible change.
 - **Visible changes**: every change a visitor would notice, in plain words ("small labels 11 → 12 px", "links no longer underlined at rest").
+  - Format: one numbered line each (`C1`, `C2`…), so the user answers "OK except C4". Tiny shifts of the same kind (1 to 2 px off the grid) go in one line.
   - The user approves or refuses line by line. Refused = the old look stays, as a variant (2 uses) or an exception.
 
 ## 4. Build the DS next to the old CSS

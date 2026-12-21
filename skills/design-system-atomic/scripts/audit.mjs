@@ -277,6 +277,38 @@ for (const [name, defs] of tokenDefs) {
   if (args.tokens.length && out.length) outsideTokens.push({ name, files: [...new Set(out.map((d) => d.file))] });
 }
 
+// --- Token scales: a site can be "all tokens" and still drift (5 weights, 16 spacing steps, 7 shadows).
+// Counted on base-mode root tokens (token files if given); aliases (value = var(--x)) add no value.
+const COLOR_V = /^(#[0-9a-f]{3,8}\b|(oklch|rgba?|hsla?|lab|lch|color-mix)\()/i;
+const SCALES = [ // [family, test(name, value), aim]
+  ["colors", (n, v) => COLOR_V.test(v), null],
+  ["shadows", (n, v) => /shadow/i.test(n) && /\d/.test(v), 4],
+  ["font weights", (n, v) => /(^--(fw|weight)-|font-?weight)/i.test(n), 3],
+  ["font families", (n, v) => /^--(f|ff|font|font-family|family)-/i.test(n) && /["',]|sans|serif|mono|system-ui/i.test(v), 2],
+  ["text sizes", (n, v) => /^--(t|text|fs|font-size|type)-/i.test(n) && /\d(px|rem|em)\b|clamp\(/.test(v), 8],
+  ["line heights", (n, v) => /^--(lh|leading|line-?height)/i.test(n), null],
+  ["letter spacings", (n, v) => /^--(ls|tracking|letter-?spacing)/i.test(n), 3],
+  ["spacing steps", (n, v) => /^--(s|sp|space|spacing|gap)-/i.test(n) && /\d(px|rem|em)\b/.test(v), 8],
+  ["radii", (n, v) => /radius|rounded/i.test(n), 4],
+  ["widths", (n, v) => /^--(w|width|container|max-w|measure)-/i.test(n), 4],
+  ["durations", (n, v) => /^--(dur|duration|motion)-/i.test(n) && /\d(ms|s)\b/.test(v), 3],
+];
+const scaleTok = [...tokenDefs].flatMap(([name, ds]) => ds.filter((d) => isRootDef(d) && !d.scss && !themeSet.has(d.file) && modeKey(d.sel) === "light/base" && (!args.tokens.length || tokenSet.has(d.file)) && !/@media/.test(d.at || "")).slice(0, 1).map((d) => ({ name, value: d.value.replace(/\s+/g, " ").trim(), file: d.file, line: d.line })))
+  .filter((t) => !/var\(--/.test(t.value)); // aliases and calc(var(--radius) * 0.8) derive, they add no decision
+const tokenScales = SCALES.map(([fam, test, aim]) => {
+  const vals = new Map(); // value -> names
+  for (const t of scaleTok) { const fam0 = SCALES.find(([, te]) => te(t.name, t.value)); if (fam0?.[0] === fam) vals.set(t.value.toLowerCase(), [...(vals.get(t.value.toLowerCase()) || []), t.name]); }
+  return { fam, aim, vals };
+}).filter((s) => s.vals.size);
+const scalesOver = tokenScales.filter((s) => s.aim && s.vals.size > s.aim);
+// Same value under several names in every mode (--border = --border-strong): maybe one decision split in two.
+// Info only: distinct roles may share a value (shadcn --card = --background); merge names that mean the same.
+const modeSig = (name) => Object.entries((tokenDefs.get(name) || []).filter((d) => isRootDef(d) && !d.scss).reduce((m, d) => ((m[modeKey(d.sel) + (d.at || "")] = d.value.replace(/\s+/g, " ").trim().toLowerCase()), m), {})).sort().join(";");
+const sameValue = tokenScales.flatMap((s) => [...s.vals].flatMap(([v, ns]) => {
+  const bySig = new Map(); for (const n of ns) bySig.set(modeSig(n), [...(bySig.get(modeSig(n)) || []), n]);
+  return [...bySig.values()].filter((g) => g.length > 1).map((names) => ({ v, names }));
+}));
+
 // Line heights as a length (24px, 1.5rem): a child with another size inherits the length, not the ratio.
 const lhUnit = [...tokenDefs].filter(([n]) => /line-?height|leading/i.test(n)).flatMap(([name, ds]) => ds.filter((d) => /\d(px|rem|em)\b/.test(d.value)).map((d) => ({ name, file: d.file, line: d.line, value: d.value })));
 
@@ -603,6 +635,8 @@ const rows = [
   ["Icon sizes off the scale (" + args.icons.join(", ") + " px)", offIcons.length, sev(offIcons.length, "debt")],
   ["!important", important.length, sev(important.length, "minor")],
   ["Line-height tokens with a unit (write a ratio: 1.5)", lhUnit.length, sev(lhUnit.length, "debt")],
+  ["Token scales with more values than aimed (fold them: see Token scales)", scalesOver.length, sev(scalesOver.length, "review")],
+  ["Same value under several token names in every mode (merge if same meaning)", sameValue.length, ""],
 ];
 const extra = [
   ["Tailwind palette colors in screens (bg-blue-500: use a role token)", args.tailwind ? palette.length : "n/a", sev(palette.length, "debt")],
@@ -643,6 +677,11 @@ if (rawReal.length) {
   h(`Examples (first ${Math.min(args.max, rawReal.length)})`); for (const r of top(rawReal)) li(`${rel(r.file)}:${r.line}  ${args.built ? r.sel.slice(0, 60) + "  " : ""}${r.prop}  ${r.kind}`);
 }
 if (breakpoints.size) { h("Breakpoints (px, min N+1 counted with N; names = SCSS mixins)"); li([...breakpoints.entries()].sort((a, b) => (isNaN(a[0]) - isNaN(b[0])) || a[0] - b[0] || String(a[0]).localeCompare(b[0])).map(([k, n]) => `${k} x${n}`).join(" · ")); }
+if (tokenScales.length) {
+  h("Token scales (distinct values per family; tokens can exist and still drift)");
+  for (const t of tokenScales) li(`${t.fam}: ${t.vals.size}${t.aim ? ` (aim <= ${t.aim}${t.vals.size > t.aim ? ", OVER" : ""})` : ""}  ` + [...t.vals.keys()].slice(0, 16).join(" | ") + (t.vals.size > 16 ? " ..." : ""));
+}
+if (sameValue.length) { h("Same value under several token names in every mode (roles may share a value; merge names that mean the same thing)"); for (const x of top(sameValue, 30)) li(`${x.v}: ${x.names.join(", ")}`); }
 if (lhUnit.length) { h("Line-height tokens with a unit (ratio expected)"); for (const t of top(lhUnit)) li(`${t.name}: ${rel(t.file)}:${t.line} = ${t.value}`); }
 if (themeGaps.length) { h("Themes missing base tokens"); for (const t of themeGaps) li(`${rel(t.file)}: ${t.missing.length} missing (${t.missing.slice(0, 12).join(" ")}${t.missing.length > 12 ? " ..." : ""})`); }
 if (args.tokens.length && outsideTokens.length) { h("Tokens defined outside token files"); for (const t of top(outsideTokens, 40)) li(`${t.name}: ${t.files.map(rel).join(", ")}`); }
