@@ -104,26 +104,39 @@ try {
         const A = await load(a), B = await load(b);
         const w = Math.max(A.w, B.w);
         // A height change shifts everything below it. Rows are matched like lines in a text diff:
-        // at each difference, look ahead (up to 600 rows each side) for the place where both pages agree again.
+        // at each difference, find the nearest place where both pages agree again (no distance limit).
         // Only the rows in between are a change; shifted rows are not counted and not red.
         // Equality is exact: same browser, lossless PNG, renders repeat exactly (#777 -> #7c7c7c counts).
-        const rowInfo = (I) => { const u = new Uint32Array(I.d.buffer), hs = new Int32Array(I.h), blank = new Uint8Array(I.h);
+        // Each row gets an id (same pixels = same id, checked byte by byte once per distinct row).
+        const reps = new Map(); let nextId = 0;
+        const rowIds = (I) => { const u = new Uint32Array(I.d.buffer), ids = new Int32Array(I.h), blank = new Uint8Array(I.h);
           for (let y = 0; y < I.h; y++) { let hv = I.w | 0, flat = 1; const f = u[y * I.w];
             for (let X = 0; X < I.w; X++) { const v = u[y * I.w + X]; hv = (Math.imul(hv, 31) + v) | 0; if (v !== f) flat = 0; }
-            hs[y] = hv; blank[y] = flat; } return { hs, blank }; };
-        const RA = rowInfo(A), RB = rowInfo(B);
-        const same = (ya, yb) => { if (A.w !== B.w || RA.hs[ya] !== RB.hs[yb]) return false; const o1 = ya * A.w * 4, o2 = yb * B.w * 4; for (let q = 0; q < A.w * 4; q++) if (A.d[o1 + q] !== B.d[o2 + q]) return false; return true; };
-        // Agree again at (p, q): rows equal for at least 8 rows holding 3 non-blank ones (blank runs alone match anywhere).
+            blank[y] = flat; const key = I.w + ":" + hv; let list = reps.get(key); if (!list) reps.set(key, (list = []));
+            let id = -1; for (const r of list) { const o1 = r.y * r.I.w, o2 = y * I.w; let eq = r.I.w === I.w; for (let X = 0; eq && X < I.w; X++) if (r.u[o1 + X] !== u[o2 + X]) eq = false; if (eq) { id = r.id; break; } }
+            if (id < 0) { id = nextId++; list.push({ I, u, y, id }); } ids[y] = id; }
+          return { ids, blank }; };
+        const RA = rowIds(A), RB = rowIds(B), IA = RA.ids, IB = RB.ids;
+        // Where each row id appears in "after" (non-blank rows only: blank rows match anywhere).
+        const posB = new Map(); for (let y = 0; y < B.h; y++) if (!RB.blank[y]) { let l = posB.get(IB[y]); if (!l) posB.set(IB[y], (l = [])); l.push(y); }
+        // Agree again at (p, q): rows equal for at least 8 rows holding 3 non-blank ones, or equal to the end of both.
         const agree = (p, q) => { let n = 0, nb = 0;
-          while (p + n < A.h && q + n < B.h) { if (!same(p + n, q + n)) return false; if (!RB.blank[q + n]) nb++; n++; if ((n >= 8 && nb >= 3) || n >= 400) return true; }
+          while (p + n < A.h && q + n < B.h) { if (IA[p + n] !== IB[q + n]) return false; if (!RB.blank[q + n]) nb++; n++; if ((n >= 8 && nb >= 3) || n >= 400) return true; }
           return p + n === A.h && q + n === B.h; };
-        const W = 600, mark = new Uint8Array(B.h), from = new Int32Array(B.h).fill(-1), removed = [];
+        const mark = new Uint8Array(B.h), from = new Int32Array(B.h).fill(-1), removed = [];
         let i = 0, j = 0;
         while (i < A.h && j < B.h) {
-          if (same(i, j)) { i++; j++; continue; }
-          let fa = -1, fb = -1;
-          for (let d = 1; d <= 2 * W && fa < 0; d++) for (let a = Math.max(0, d - W); a <= Math.min(d, W); a++) { const b = d - a; if (i + a <= A.h && j + b <= B.h && agree(i + a, j + b)) { fa = a; fb = b; break; } }
-          if (fa < 0) { fa = A.h - i; fb = B.h - j; }
+          if (IA[i] === IB[j]) { i++; j++; continue; }
+          // Nearest anchor: a non-blank "before" row i+a found in "after" at j+b, smallest a+b.
+          let fa = A.h - i, fb = B.h - j;
+          for (let a = 0; a < fa + fb && i + a < A.h; a++) {
+            if (RA.blank[i + a]) continue;
+            const l = posB.get(IA[i + a]); if (!l) continue;
+            let lo = 0, hi = l.length; while (lo < hi) { const m = (lo + hi) >> 1; if (l[m] < j) lo = m + 1; else hi = m; }
+            for (let k = lo; k < l.length && l[k] - j + a < fa + fb; k++) if (agree(i + a, l[k])) { fa = a; fb = l[k] - j; break; }
+          }
+          // Shifted blank rows just above the anchor are not a change.
+          while (fa > 0 && fb > 0 && IA[i + fa - 1] === IB[j + fb - 1]) { fa--; fb--; }
           for (let t = 0; t < fb; t++) { mark[j + t] = 1; from[j + t] = t < fa ? i + t : -1; }
           if (fb === 0) removed.push(j);
           i += fa; j += fb;
