@@ -1,13 +1,16 @@
 #!/usr/bin/env node
-// Measure a live site's design values, to start a DS inspired by it (never a copy of its brand).
-// Usage: node extract.mjs <url> [--out folder] [--max-height 12000]
+// Measure a live site's design values: to start a DS inspired by it (never a copy of its brand),
+// or to harvest the values your own site already uses before unifying it (references/unify.md).
+// Usage: node extract.mjs <url...> [--out folder] [--max-height 12000]
+// Several URLs of the same site: measures are added up into one summary (screenshots per page).
 //
 // Opens the page in a headless browser at desktop (1440) and phone (390) widths and reads what is
 // actually drawn: colors with their share of the screen, fonts, text sizes, spacing, radii, shadows,
 // breakpoints, the site's own CSS variables. Close colors are merged. Writes, in the out folder:
 //   extract.json   all values, with counts
 //   summary.md     one screen to read: the values to build tokens from
-//   desktop.png / mobile.png (first screen), desktop-full.jpg / mobile-full.jpg (whole page)
+//   desktop.png / mobile.png (first screen), desktop-full.jpg / mobile-full.jpg (whole page);
+//   2nd URL onward: desktop-2.png, mobile-2-full.jpg...
 // Needs Playwright: npm i -D playwright && npx playwright install chromium
 import fs from "node:fs";
 import path from "node:path";
@@ -15,16 +18,18 @@ import { createRequire } from "node:module";
 import { execSync } from "node:child_process";
 
 const argv = process.argv.slice(2);
-let url = null, out = null, maxHeight = 12000;
+const urls = [];
+let out = null, maxHeight = 12000;
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === "--out") out = argv[++i];
   else if (a === "--max-height") maxHeight = +argv[++i] || maxHeight;
-  else if (a === "--help" || a === "-h") { console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 11).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(0); }
-  else if (/^https?:\/\//.test(a)) url = a;
+  else if (a === "--help" || a === "-h") { console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1).join("\n").split(/\n(?!\/\/)/)[0].split("\n").map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(0); }
+  else if (/^https?:\/\//.test(a)) urls.push(a);
   else { console.error(`Unknown argument: ${a}`); process.exit(2); }
 }
-if (!url) { console.error("Usage: node extract.mjs <url> [--out folder] [--max-height 12000]"); process.exit(2); }
+if (!urls.length) { console.error("Usage: node extract.mjs <url...> [--out folder] [--max-height 12000]"); process.exit(2); }
+const url = urls[0];
 out = out || new URL(url).hostname.replace(/^www\./, "") + "-extract";
 fs.mkdirSync(out, { recursive: true });
 
@@ -80,6 +85,7 @@ async function measure(maxHeight) {
   };
 
   // 1. Surface share: sample a grid on each screen of the page.
+  if (document.body.scrollHeight > document.documentElement.scrollHeight + 10) { const s = document.createElement("style"); s.textContent = "html,body{height:auto!important;overflow:visible!important}"; document.head.append(s); }
   const H = Math.min(document.documentElement.scrollHeight, maxHeight);
   const surfaces = {}; let samples = 0;
   const step = Math.max(16, Math.round(innerWidth / 60));
@@ -156,11 +162,14 @@ async function measure(maxHeight) {
   return { width: innerWidth, height: H, fullHeight: document.documentElement.scrollHeight, samples, surfaces, texts, boxes, media, vars, fonts: [...new Set(fonts)], unreadable, title: document.title };
 }
 
-async function run(viewport, ua, label) {
-  const ctx = await browser.newContext({ viewport, userAgent: ua, deviceScaleFactor: 1, isMobile: label === "mobile", hasTouch: label === "mobile" });
+async function run(viewport, ua, label, url) {
+  const phone = label.startsWith("mobile");
+  const ctx = await browser.newContext({ viewport, userAgent: ua, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone });
   const page = await ctx.newPage();
-  try { await page.goto(url, { waitUntil: "networkidle", timeout: 45000 }); }
+  let res = null;
+  try { res = await page.goto(url, { waitUntil: "networkidle", timeout: 45000 }); }
   catch (e) { if (!/Timeout/i.test(e.message)) { console.error(`${label}: ${e.message.split("\n")[0]}`); process.exit(1); } }
+  if (res && !res.ok()) { console.error(`${url}: HTTP ${res.status()} (error page, not measured)`); process.exit(1); }
   await page.evaluate(async (h) => { for (let y = 0; y < Math.min(document.body.scrollHeight, h); y += 600) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); } window.scrollTo(0, 0); }, maxHeight).catch(() => {});
   await page.waitForTimeout(1500);
   await page.screenshot({ path: path.join(out, `${label}.png`) });
@@ -186,9 +195,27 @@ async function run(viewport, ua, label) {
   return m;
 }
 
-const desk = await run({ width: 1440, height: 900 }, UA, "desktop");
-const mob = await run({ width: 390, height: 844 }, UA_PHONE, "mobile");
+// Several pages: counts added up, so a value used on every page weighs more than a one-page value.
+function merge(ms) {
+  if (ms.length === 1) return ms[0];
+  const add = (a, b) => { for (const [k, v] of Object.entries(b || {})) a[k] = (a[k] || 0) + v; return a; };
+  const r = { ...ms[0], samples: 0, surfaces: {}, texts: [], boxes: {}, media: {}, vars: {}, fonts: [], unreadable: 0, pixels: {} };
+  for (const m of ms) {
+    r.samples += m.samples; add(r.surfaces, m.surfaces); r.texts.push(...m.texts);
+    for (const k of Object.keys(m.boxes)) add((r.boxes[k] ||= {}), m.boxes[k]);
+    add(r.media, m.media); r.vars = { ...m.vars, ...r.vars }; r.fonts = [...new Set([...r.fonts, ...m.fonts])];
+    r.unreadable += m.unreadable; add(r.pixels, m.pixels);
+  }
+  return r;
+}
+const runs = { desktop: [], mobile: [] };
+for (const [i, u] of urls.entries()) {
+  const n = i ? `-${i + 1}` : "";
+  runs.desktop.push(await run({ width: 1440, height: 900 }, UA, "desktop" + n, u));
+  runs.mobile.push(await run({ width: 390, height: 844 }, UA_PHONE, "mobile" + n, u));
+}
 await browser.close();
+const desk = merge(runs.desktop), mob = merge(runs.mobile);
 
 // ---------- Grouping (Node) ----------
 const toLin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
@@ -285,13 +312,14 @@ const cssAccent = byChroma([...D.action, ...D.surfaces, ...D.textColors])[0], px
 const hints = { bg, text, muted: D.textColors.find((g) => g.key !== text && g.contrast >= 3 && g.contrast < (common[0]?.contrast ?? 99))?.key, accent: (cssAccent || pxAccent)?.key, accentFrom: cssAccent ? "css" : pxAccent ? "pixels" : null };
 const colorVars = Object.entries(D.vars).filter(([, v]) => /#|rgb|hsl|oklch|lab\(/.test(v)).length;
 
-fs.writeFileSync(path.join(out, "extract.json"), JSON.stringify({ url, date: new Date().toISOString().slice(0, 10), desktop: D, mobile: M, hints }, null, 1));
+fs.writeFileSync(path.join(out, "extract.json"), JSON.stringify({ url, urls, date: new Date().toISOString().slice(0, 10), desktop: D, mobile: M, hints }, null, 1));
 
 // ---------- One-screen summary ----------
 const c = (k) => (isColor(k) ? `${hex(k)} ${css(k)}` : k);
 const near = (list, k) => list.find((x) => x.key === k || (isColor(x.key) && isColor(k) && dist(x.key, k) < 0.035));
 const L = [];
-L.push(`# ${new URL(url).hostname}, measured ${new Date().toISOString().slice(0, 10)}`);
+L.push(`# ${new URL(url).hostname}, measured ${new Date().toISOString().slice(0, 10)}${urls.length > 1 ? `, ${urls.length} pages added up` : ""}`);
+if (urls.length > 1) L.push(`Pages: ${urls.map((u) => new URL(u).pathname).join(", ")}. Heights below: first page.`);
 L.push(`Page height ${D.fullHeight}px desktop, ${M.fullHeight}px phone${D.fullHeight > maxHeight ? ` (measured the first ${maxHeight}px)` : ""}. Screenshots: desktop.png, mobile.png, *-full.jpg.`);
 L.push("", "## Colors (share of the screen, desktop | phone)");
 L.push(`- pixels (all drawn, images included): ${D.pixels.slice(0, 6).map((p) => `${hex(p.key)} ${p.share}%`).join(", ")}`);

@@ -6,6 +6,8 @@ Goal: anyone reads the DS page like a painter's swatch book, nothing in bulk.
 - The page reads every value from the token file at build time: it can never show an old value.
 - Names and uses are written in the page, in the reader's language (one dictionary: token -> name, use).
 - Build fails if a token is shown nowhere, shown twice, or has no name: nothing slips into a raw list.
+- Each piece shown the way the site uses it (FAQ as separate cards if the site does so): the doc never shows a version the site doesn't have.
+- No history or decisions section on the page: it shows the DS as it is now, git keeps the history.
 
 ## Page shell (every DS, same structure)
 - Start from `starter/doc-page.html`; link the project's tokens: the shell reads only DS tokens, so it takes each project's look. No project style yet: the starter tokens are the generic look.
@@ -26,8 +28,8 @@ Goal: anyone reads the DS page like a painter's swatch book, nothing in bulk.
   - surfaces and lines, text, brand, status, on photo, focus.
 - Rest and hover of the same role: side by side in one card.
 - Each role: plain name, token, the palette color it uses with its hex and %, never the formula (`color-mix(...)`).
-- Text roles: "Aa" sample on its real background + contrast computed from the hexes (below 4.5: never for small text).
-- Status: show a real badge. On-photo roles: shown over a real photo.
+- Text roles: "Aa" sample on its real background + contrast computed from the hexes, written as plain text (`4.8:1`), never a pass/fail badge (below 4.5: never for small text).
+- Status roles: shown in the component that uses them (alert, tag). On-photo roles: shown over a real photo.
 
 ## Other foundations
 - Families sorted as a scale: small -> big, low -> high, transparent -> opaque.

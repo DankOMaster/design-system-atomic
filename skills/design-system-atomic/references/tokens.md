@@ -9,6 +9,7 @@ Test: switching to dark or changing the brand touches only the Role layer. A `.d
 
 ## Closed scales
 - Each scale is a short written list: text sizes (with line height and weight), spacing (base 4), radii, shadows, control heights, icon sizes, durations, z-index, **breakpoints (3 at most)**.
+- Few spacing steps, each with a written use (`8`: inside a control, `24`: card padding). A step with no use ends up picked at random: remove it.
 - Value off the scale = defect. A real need for a new value = added to the scale (governance), not a local value.
 - Aim for the default scales of the devs' stack (Tailwind: `text-sm`, `p-4`, `rounded-lg`); if a default changes, change it in `@theme`, once, documented.
 - Accepted computed values: width of a bar, position of a menu. They go through a variable (`style={{"--w": "40%"}}`), never a color or a text size.

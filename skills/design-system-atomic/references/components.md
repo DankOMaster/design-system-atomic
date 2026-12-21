@@ -22,3 +22,6 @@ An element that fits no level = a more general piece is missing, or it is an exc
 - Per-screen variant (`is-transactions`, "5-column grid"): look for the general rule (`is-cols` + a variable), otherwise Exceptions.
 - A component that accepts free `className` / `style`: an open door to exceptions; limit to variants.
 - Stacking boolean props (`big`, `bold`, `red`): replace with `variant` and `size`.
+- Browser defaults left inside a piece (list indent, `p` and heading margins, `button` font): reset them in the piece. An `ol` kept 40 px of indent and shifted every row unnoticed.
+- Each piece checked at 390 px on the doc page before any page moves onto it: a ranking list wrapped one word per line on phones, seen only at the end of a batch.
+- Whole card clickable: stretch the title link over the card (`.card { position: relative }`, `.card__link::after { content: ""; position: absolute; inset: 0 }`). Otherwise only the title reacts: people miss it, and tests that click the card's center report a broken link.
