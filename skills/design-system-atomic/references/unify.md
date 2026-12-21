@@ -43,6 +43,8 @@ In the project plan file, source of truth for every batch:
 - Tokens and components in the stack (`stacks/`). Old CSS untouched.
 - The old CSS must win until a page is migrated:
   - Plain CSS: put the DS in a cascade layer (`@layer ds { ... }`). Unlayered CSS beats any layer, so pages not migrated yet don't move.
+  - Same trap the other way: a DS class or token with the same name as an old one (`.card`, `--shadow-md`) is silently beaten or overwritten by the old CSS. New names only until step 6.
+- Pending changes: every DS token whose approved value differs from today starts at today's value, commented `pending C4: 20px`. The DS first reproduces the site exactly; approved changes come after (step 5).
   - Tailwind or a component library: nothing to do, a page changes only when its markup does.
 - Doc page (`docs.md`); check each piece on it at 390 px before migrating pages.
 - `snap.mjs --out snaps/ds-loaded --against snaps/before`: must say "No change" (DS loaded, nothing migrated yet).
@@ -50,11 +52,16 @@ In the project plan file, source of truth for every batch:
 ## 5. Migrate in batches
 - Order: shared pieces first (header, footer, buttons, cards: one change fixes every page), then templates by group, last the lock (step 6).
 - One batch = one family of pieces or one group of templates; one batch at a time, shipped and checked before the next.
-- In each batch:
-  - replace classes and values following the lists; remove page styles that became useless;
+- Why two passes: a change of height (padding, line height) shifts everything below it, so a diff against `before` goes red down the whole page and proves nothing.
+- In each batch, pass 1, move without changing:
+  - replace classes and values following the lists, tokens still at today's values; remove page styles that became useless;
   - audit: counts go down, never up;
-  - `snap.mjs --out snaps/batch-N --against snaps/before`: red areas in `*.diff.png` must match the visible-changes list. Anything else is a regression: fix it before the next batch;
+  - `snap.mjs --out snaps/batch-N --against snaps/before` must say "No change". Any red = regression (a lost shadow, a merged letter spacing): fix it, never wave it through;
   - by hand (screenshots don't see states): hover, keyboard focus, open menus and drawers.
+- Pass 2, once pages are moved: apply approved changes one line at a time (mostly one token value, `pending` comment removed).
+  - Each run against the previous run, not against `before`: `snap.mjs --out snaps/C4 --against snaps/C3`. Red must sit only where that line acts.
+  - Unplanned red = a change nobody approved: undo it, or add it to the list and ask.
+- Shared pieces also change pages outside the current batch: name those pages in the visible-changes list.
 - Temporary bridge (a width kept for pages not migrated yet): comment `bridge: remove at batch N`, listed in the plan.
 - A need the DS lacks: `governance.md` (search, generalize, add, else exception).
 
@@ -64,6 +71,7 @@ In the project plan file, source of truth for every batch:
 - Last `snap.mjs --out snaps/final --against snaps/before`: only the approved changes are red.
 
 ## Traps
+- Line heights per size and padding snapped to the grid change many heights: the largest source of red. Apply them in pass 2, each alone.
 - A container rule beats a DS component (`.prose a` beats `.button`): keep components out of such containers, or lower the container rule with `:where()`.
 - A custom property set on a parent flows into the same component nested inside (`--stack-gap` reaches nested `.stack`): set it on the element itself, or use a separate class.
 - A change of height high on the page paints everything below it red: read the first changed row in the table, fix that one first, re-run.
