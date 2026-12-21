@@ -21,6 +21,8 @@ Goal: anyone reads the DS page like a painter's swatch book, nothing in bulk.
 - Nav built from one list fed by the DS: an element missing from the nav = build fails.
 - Footer of the nav: update date + light/dark switch (a real switch, `role="switch"`, not a button; choice remembered).
 - One page per element, same order inside: name, class, role, when not to use, live demo, code.
+- Components group: buttons first (the piece everyone looks for), then the others.
+- Several themes: one theme picker in the nav footer, applied to the whole page and remembered; the colors page puts the chosen theme first.
 
 ## Colors
 - Palette first: one row per hue, light -> dark. Each swatch: name, hex, the roles that read it (computed).
