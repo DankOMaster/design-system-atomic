@@ -36,7 +36,8 @@ Read `../apps.md` first.
 - Allowed raw values: `0`, layout math (`geometry.size.width * 0.4`), a frame computed from content.
 - `#Preview` per component, light and dark: it is the live doc and the screenshot source.
 
-## Raw values to find (until the audit reads Swift)
+## Raw values to find
+- `audit.mjs --tokens DS.swift --app <sources>` (`audit.md`, `apps.md` Audit). Quick check without Node:
 ```sh
 grep -rnoE --include='*.swift' '\.font\(\.system\(size: *[0-9.]+|cornerRadius: *[0-9.]+|\.padding\([^D)]*[0-9]|spacing: *[0-9.]+|Color\((red|white|hue)|Color\(#|NSColor\(|UIColor\((red|white)|\.opacity\([^D)]*[0-9]|\.(white|black)\b' . | grep -v 'DS.swift:'
 ```

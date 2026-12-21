@@ -52,4 +52,8 @@ Same method as `unify.md`, with screens instead of URLs.
 - SwiftUI with only Command Line Tools (no Xcode): `swiftc -typecheck` fails on `@State` and `#Preview` (macro plugins missing). Build with the project's own command (`swift build`, `xcodebuild`, its release script) instead.
 
 ## Audit
-- `scripts/audit.mjs` reads web files today. App code: grep the raw values in the meantime (see the adapter), count them, save the count as the baseline.
+- `node <skill folder>/scripts/audit.mjs --tokens <token file> --app <source folder>` reads `.swift`, `.kt`, `.xaml`, `.dart` (or a `ds.config.json`, same keys as the web).
+  - Counts raw values per family: text sizes, line heights and letter spacing, radii, spacing, colors, opacities, shadows (blocking); dimensions and line widths (review).
+  - "Actual scales" = values in use per family (12, 12.5, 13 = drift to fold). First run = the baseline, saved in the plan.
+  - Skipped: comments, strings, `0`, opacity `1` (a state), math (`DS.space.m * 2`, `pointSize - 1`), token files.
+- React Native: not read yet (`StyleSheet.create`); grep from its adapter.

@@ -27,7 +27,8 @@ Read `../apps.md` first.
 - `Modifier.padding(AppTheme.spacing.lg)`, `color = MaterialTheme.colorScheme.onSurface`, `style = MaterialTheme.typography.titleMedium`.
 - Allowed raw values: `0.dp`, weights in `Row`/`Column`, sizes computed from constraints.
 
-## Raw values to find (until the audit reads Kotlin)
+## Raw values to find
+- `audit.mjs --tokens <theme folder> --app app/src` counts them per family (`apps.md` Audit). Quick check without Node:
 ```sh
 grep -rnoE '[0-9.]+\.(dp|sp)|Color\(0x[0-9A-Fa-f]+\)|fontSize *= *[0-9]|RoundedCornerShape\([0-9]' --include='*.kt' app/src | grep -v '/theme/'
 grep -rnoE '"[0-9.]+(dp|sp)"|"#[0-9A-Fa-f]{6,8}"' --include='*.xml' app/src/main/res/layout

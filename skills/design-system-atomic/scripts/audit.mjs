@@ -6,9 +6,11 @@
 //   {"tokens": ["src/index.css"], "ds": ["src/components/ui"], "app": ["src"], "themes": ["src/theme-green.css"], "ignore": ["src/pages/inspiration"], "icons": [16, 20], "tailwind": true}
 //   Paths are relative to the config file. Paths given on the command line replace the config ones.
 //   No config and no paths: guessed from shadcn's components.json when present.
-// --tokens : files where raw values are allowed (token definitions, Tailwind @theme).
+// --tokens : files where raw values are allowed (token definitions, Tailwind @theme). App code: a theme folder works too.
 // --ds     : DS files or folders (component CSS, shadcn components/ui). Not audited as screens.
-// --app    : screens (files or folders). Reads .css, .scss, .tsx, .jsx, .ts, .js, .md, .mdx, .vue, .svelte, .astro, .html.
+// --app    : screens (files or folders). Reads .css, .scss, .tsx, .jsx, .ts, .js, .md, .mdx, .vue, .svelte, .astro, .html,
+//            and app code: .swift, .kt, .xaml, .dart (hardcoded values per family: text sizes, radii, spacing, colors,
+//            opacities, shadows; dimensions and line widths for review). App: --tokens DS.swift --app Sources.
 // --themes : alternate theme files (same token names on purpose: brand variants). Not duplicates;
 //            checked for tokens of the base theme they lack.
 // --ignore : files or folders left out of the audit (DS docs, inspiration or mockup pages, generated files).
@@ -605,7 +607,140 @@ const scale = (re) => { const m = new Map(); for (const r of rawReal) if (re.tes
 
 // --- Blocking = a dev will ship something other than the DS: hardcoded values, duplicate tokens,
 //     arbitrary values with a raw value, colors written in code. "Review" never blocks.
-const blocking = rawReal.length + dupTokens.length + arbitraryRaw.length + codeColors.length + offScale.length;
+const blocking = () => rawReal.length + dupTokens.length + arbitraryRaw.length + codeColors.length + offScale.length + nativeBlocking;
+
+// --- App code (SwiftUI/AppKit/UIKit, Kotlin/Compose, XAML, Flutter): raw values per family, outside token files.
+// Each number is classed by the call around it and its label: .padding(.horizontal, 12) = spacing,
+// RoundedRectangle(cornerRadius: 8) = radius, Modifier.padding(16.dp) = spacing, EdgeInsets.all(8) = spacing.
+// Numbers next to * or / are math (DS.Space.m * 2), not values. 0 is not a value.
+const NATIVE = /\.(swift|kt|kts|xaml|dart)$/;
+// A token path may be a folder (ui/theme/, Styles/): every file inside holds raw values on purpose.
+const inTokens = (f) => args.tokens.some((t) => f === t || f.startsWith(t + path.sep));
+const nativeFiles = [...new Set([...dsFiles, ...appFiles])].filter((f) => NATIVE.test(f) && !inTokens(f));
+const NFAM = { text: "text sizes", typo: "line heights, letter spacing", radius: "radii", spacing: "spacing", color: "colors", opacity: "opacities", shadow: "shadows", dim: "dimensions (frame, width, height)", line: "line widths" };
+const NBLOCK = new Set(["text", "typo", "radius", "spacing", "color", "opacity", "shadow"]); // dimensions and line widths: review
+// Comments and strings blanked (same length, lines kept). Kotlin/Dart: '...' is a string (or char) too.
+function blankCode(t, lang) {
+  let out = "", i = 0;
+  const q1 = lang !== "swift";
+  while (i < t.length) {
+    const c = t[i], n = t[i + 1];
+    if (c === "/" && n === "/") { const j = t.indexOf("\n", i); const e = j < 0 ? t.length : j; out += " ".repeat(e - i); i = e; continue; }
+    if (c === "/" && n === "*") { let d = 0, j = i; for (; j < t.length; j++) { if (t[j] === "/" && t[j + 1] === "*") { d++; j++; } else if (t[j] === "*" && t[j + 1] === "/" && --d === 0) { j += 2; break; } } out += t.slice(i, j).replace(/[^\n]/g, " "); i = j; continue; }
+    if (c === '"' || (q1 && c === "'")) {
+      const tri = t.startsWith(c.repeat(3), i), end = tri ? c.repeat(3) : c;
+      let j = i + end.length;
+      for (; j < t.length; j++) { if (t[j] === "\\") { j++; continue; } if (!tri && t[j] === "\n") break; if (t.startsWith(end, j)) { j += end.length; break; } }
+      out += c + t.slice(i + 1, j - 1).replace(/[^\n]/g, " ") + (j - 1 > i ? t[j - 1] : ""); i = j; continue;
+    }
+    out += c; i++;
+  }
+  return out;
+}
+// Enclosing call name and argument label of offset i: .frame(width: |30) -> {call: "frame", label: "width"}.
+function context(t, i) {
+  let d = 0, labelEnd = -1;
+  for (let j = i - 1; j >= 0 && j > i - 600; j--) {
+    const ch = t[j];
+    if (ch === ")" || ch === "]" || ch === "}") d++;
+    else if (ch === "(" || ch === "[" || ch === "{") {
+      if (d === 0) {
+        if (ch !== "(") return null;
+        const call = (t.slice(Math.max(0, j - 80), j).match(/([\w.]+)\s*$/) || [, ""])[1];
+        if (!call && /^\s*-?\s*[\d.]+\s*\)/.test(t.slice(j + 1, j + 20))) { labelEnd = -1; continue; } // (-4).dp: a grouping paren, look further out
+        const arg = t.slice(labelEnd < 0 ? j + 1 : labelEnd, i); // the argument holding i, after the last top-level comma
+        return { call, label: (arg.match(/^\s*(\w+)\s*[:=](?!=)/) || [, ""])[1] };
+      }
+      d--;
+    } else if (ch === "," && d === 0 && labelEnd < 0) labelEnd = j + 1;
+  }
+  return null;
+}
+const RULES = {
+  swift: [
+    [(c, l) => l === "ofSize" || (l === "size" && /(^|\.)(system|custom|monospaced|monospacedDigit)$/.test(c)), "text"],
+    [(c, l) => l === "cornerRadius" || /(^|\.)cornerRadius$/.test(c) || l === "topLeadingRadius" || /Radius$/.test(l) && /RoundedRectangle|UnevenRounded/.test(c), "radius"],
+    [(c, l) => /(^|\.)(lineSpacing|kerning|tracking)$/.test(c), "typo"],
+    [(c, l) => /(^|\.)(padding|EdgeInsets|NSEdgeInsets|UIEdgeInsets|safeAreaPadding|contentMargins)$/.test(c) || l === "spacing" || /Spacing$/.test(l), "spacing"],
+    [(c, l) => /(^|\.)(shadow)$/.test(c), "shadow"],
+    [(c, l) => /(^|\.)(opacity|withAlphaComponent)$/.test(c) || ((l === "opacity" || l === "alpha") && !/Color$/.test(c)), "opacity"],
+    [(c, l) => l === "lineWidth" || /(^|\.)(border)$/.test(c) && l === "width", "line"],
+    [(c, l) => /(^|\.)(frame)$/.test(c), "dim"],
+  ],
+  kt: [
+    [(c, l, u) => u === "sp" && /lineHeight|letterSpacing/.test(l), "typo"],
+    [(c, l, u) => u === "sp", "text"],
+    [(c, l, u) => u === "dp" && (/(^|\.)(RoundedCornerShape|CornerSize|CutCornerShape)$/.test(c) || /Radius$|corner/i.test(l)), "radius"],
+    [(c, l, u) => u === "dp" && (/(^|\.)(padding|absolutePadding|PaddingValues|spacedBy|offset|contentPadding)$/.test(c) || /padding|spacing/i.test(l)), "spacing"],
+    [(c, l, u) => u === "dp" && (/(^|\.)shadow$/.test(c) || /elevation/i.test(l)), "shadow"],
+    [(c, l, u) => u === "dp" && (/(^|\.)(border|BorderStroke)$/.test(c) || l === "thickness"), "line"],
+    [(c, l, u) => u === "dp", "dim"],
+    [(c, l, u) => !u && (l === "alpha" || /(^|\.)alpha$/.test(c)) && !/Color$/.test(c), "opacity"],
+  ],
+  dart: [
+    [(c, l) => l === "fontSize", "text"],
+    [(c, l) => /(^|\.)(circular|elliptical)$/.test(c) && /Radius/.test(c) || l === "borderRadius" || /Radius\.circular$/.test(c), "radius"],
+    [(c, l) => /^EdgeInsets(Directional)?\./.test(c) || l === "spacing" || l === "runSpacing" || l === "mainAxisSpacing" || l === "crossAxisSpacing", "spacing"],
+    [(c, l) => l === "blurRadius" || l === "spreadRadius" || l === "elevation", "shadow"],
+    [(c, l) => l === "opacity" || l === "alpha" && /withValues$/.test(c) || /(^|\.)withOpacity$/.test(c), "opacity"],
+    [(c, l) => /^(SizedBox|Container|ConstrainedBox|BoxConstraints)$/.test(c) && /^(width|height|min|max)/.test(l), "dim"],
+    [(c, l) => l === "width" && /BorderSide|Border\.all/.test(c), "line"],
+  ],
+};
+// Colors are whole calls, not numbers: Color(red: ...), Color(0xFF..), "#hex" in XAML. Numbers inside them are not counted twice.
+const COLOR_CALL = {
+  swift: /\b(?:Color|NSColor|UIColor|CGColor)\(\s*(?:red|white|hue|srgbRed|calibratedRed|calibratedWhite|calibratedHue|deviceRed|deviceWhite|deviceHue|displayP3Red|genericGamma22White|hex|\.sRGB|\.displayP3|#colorLiteral)\b|#colorLiteral\(|(?<![\w)\]])\.(?:white|black)\b|\b(?:NS|UI)?Color\.(?:white|black|red|orange|yellow|green|mint|teal|cyan|blue|indigo|purple|pink|brown|gray)\b/g,
+  kt: /\bColor\(\s*(?:0x[0-9A-Fa-f]+|red\s*=|[\d.]+f?\s*,)|\bColor\.(?:White|Black|Red|Green|Blue|Gray|LightGray|DarkGray|Yellow|Cyan|Magenta)\b/g,
+  dart: /\bColor(?:\.fromARGB|\.fromRGBO)?\(\s*(?:0x[0-9A-Fa-f]+|\d)|\bColors\.(?!transparent\b)[a-z]\w*/g,
+};
+const COLOR_CTOR = /(^|\.)(Color|NSColor|UIColor|CGColor|fromARGB|fromRGBO|colorLiteral)$/;
+const nativeRaw = []; // {file, line, fam, v}
+for (const file of nativeFiles) {
+  const src = fs.readFileSync(file, "utf8");
+  const lang = /\.swift$/.test(file) ? "swift" : /\.kts?$/.test(file) ? "kt" : /\.dart$/.test(file) ? "dart" : "xaml";
+  const lineAt = (t) => { const st = [0]; for (let k = 0; k < t.length; k++) if (t[k] === "\n") st.push(k + 1); return (o) => { let lo = 0, hi = st.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (st[m] <= o) lo = m; else hi = m - 1; } return lo + 1; }; };
+  if (lang === "xaml") {
+    const t = src.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, " "));
+    const ln = lineAt(t);
+    const XFAM = [[/^FontSize$/, "text"], [/^CornerRadius$/, "radius"], [/^(Margin|Padding|Spacing|RowSpacing|ColumnSpacing)$/, "spacing"], [/^Opacity$/, "opacity"], [/^(BorderThickness|StrokeThickness)$/, "line"], [/^(Min|Max)?(Width|Height)$/, "dim"], [/^(ShadowDepth|BlurRadius)$/, "shadow"]];
+    const add = (o, prop, v) => {
+      if (/^\s*\{/.test(v)) return; // {StaticResource ...}, {ThemeResource ...}, {Binding ...}
+      if (/^#[0-9A-Fa-f]{3,8}$/.test(v.trim())) { if (/(Color|Brush|Background|Foreground|Fill|Stroke|Tint)$/.test(prop)) nativeRaw.push({ file, line: ln(o), fam: "color", v: v.trim() }); return; }
+      const fam = (XFAM.find(([re]) => re.test(prop)) || [])[1];
+      if (fam === "opacity" && +v === 1) return; // fully visible: not a design value
+      if (fam && /\d/.test(v) && !/^[\s0,.]+$/.test(v) && !/^(Auto|\*|NaN)$/i.test(v.trim())) nativeRaw.push({ file, line: ln(o), fam, v: v.trim() });
+    };
+    for (const m of t.matchAll(/\b([\w.]+)="([^"]*)"/g)) { const prop = m[1].split(".").at(-1); if (prop !== "Value" && prop !== "Property") add(m.index, prop, m[2]); }
+    for (const m of t.matchAll(/Property="([\w.]+)"\s+Value="([^"]*)"|Value="([^"]*)"\s+Property="([\w.]+)"/g)) add(m.index, (m[1] || m[4]).split(".").at(-1), m[2] ?? m[3]);
+    continue;
+  }
+  const t = blankCode(src, lang);
+  const ln = lineAt(t);
+  const colorSpans = [];
+  for (const m of t.matchAll(COLOR_CALL[lang])) {
+    const ctx = context(t, m.index + 1);
+    if (lang === "swift" && /^\.(white|black)$/.test(m[0]) && (!ctx || /weight/i.test(ctx.call) || ctx.label === "weight")) continue; // .fontWeight(.black), case .white:, let w: Font.Weight = .black
+    nativeRaw.push({ file, line: ln(m.index), fam: "color", v: m[0].replace(/\s+/g, "").replace(/^Color(?:\.fromARGB|\.fromRGBO)?\((0x\w+)$/, "$1").replace(/[,=(]$/, "").slice(0, 40) });
+  }
+  const NUM = lang === "kt" ? /(?<![\w.])(\d+(?:\.\d+)?)(?:f|F)?(?:\.(dp|sp))?(?![\w.])|(?<![\w.])(\d+(?:\.\d+)?)\.(dp|sp)\b/g : /(?<![\w.])(\d+(?:\.\d+)?)(?![\w.]|\.\d)/g;
+  for (const m of t.matchAll(NUM)) {
+    const num = m[1] ?? m[3];
+    const unit = m[2] ?? m[4] ?? (lang === "kt" ? (t.slice(m.index + m[0].length, m.index + m[0].length + 5).match(/^\)\.(dp|sp)\b/) || [])[1] : undefined); // (-4).dp
+    if (/^0+(\.0+)?$/.test(num)) continue;
+    const before = t.slice(Math.max(0, m.index - 40), m.index), after = t.slice(m.index + m[0].length, m.index + m[0].length + 3);
+    if (/[*/]\s*$/.test(before) || /[\w)\]]\s*[-+]\s*$/.test(before) || /^\s*[*/]/.test(after)) continue; // math (x * 2, pointSize - 1), not a value
+    if (lang === "kt" && !unit && /^\s*\.\s*(dp|sp)/.test(after)) continue;
+    const ctx = context(t, m.index);
+    if (!ctx) continue;
+    if (COLOR_CTOR.test(ctx.call)) continue; // part of a color, counted above
+    const fam = (RULES[lang].find(([test]) => test(ctx.call, ctx.label, unit)) || [])[1];
+    if (fam === "opacity" && +num === 1) continue;
+    const neg = /(^|[^\w)\]\s])\s*\(?-\s*$/.test(before) ? "-" : ""; // fully visible: a state (hover ? 1 : 0), not a design value
+    if (fam) nativeRaw.push({ file, line: ln(m.index), fam, v: neg + num + (unit ? "." + unit : "") });
+  }
+}
+nativeRaw.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+const nativeBlocking = nativeRaw.filter((r) => NBLOCK.has(r.fam)).length;
 
 // --- Output.
 const top = (arr, n = args.max) => arr.slice(0, n);
@@ -659,11 +794,25 @@ out.push(args.md ? "# Design system audit" : "DESIGN SYSTEM AUDIT");
 // Pages saved by fetch-pages.mjs say how they were fetched.
 const fetchModes = new Set(args.built ? appCode.filter((f) => /\.html$/.test(f)).map((f) => (fs.readFileSync(f, "utf8").slice(0, 3000).match(/<meta name="ds-fetch" content="(\w+)"/) || [])[1]).filter(Boolean) : []);
 const fetchNote = fetchModes.has("raw") ? " Pages saved as raw HTML (no JS): content drawn by scripts is missing; install Playwright and fetch again to see it." : fetchModes.has("rendered") ? " Pages rendered with JS (as visitors see them)." : "";
-out.push(`Files: ${args.tokens.length} tokens, ${dsFiles.length} DS, ${appCss.length} app CSS, ${appCode.length} code${args.ignore.length ? `, ${args.ignore.length} ignored path(s)` : ""}. Paths from: ${source}. Tailwind: ${args.tailwind ? "yes" : builtTw ? "yes (seen in the built CSS)" : "no"}.${args.built ? " Built site (--built): rules shipped in several pages counted once." + fetchNote : ""}`);
+const webRun = !nativeFiles.length || appCss.length + appCode.length + dsCss.length > 0;
+out.push(`Files: ${args.tokens.length} tokens, ${dsFiles.length} DS, ${appCss.length} app CSS, ${appCode.length} code${nativeFiles.length ? `, ${nativeFiles.length} app code (Swift, Kotlin, XAML, Dart)` : ""}${args.ignore.length ? `, ${args.ignore.length} ignored path(s)` : ""}. Paths from: ${source}. Tailwind: ${args.tailwind ? "yes" : builtTw ? "yes (seen in the built CSS)" : "no"}.${args.built ? " Built site (--built): rules shipped in several pages counted once." + fetchNote : ""}`);
+if (nativeFiles.length) {
+  // Apps: one row per family. Distinct values = the scale actually in use (12, 12.5, 13 = drift to fold).
+  const fams = Object.keys(NFAM).map((k) => { const rs = nativeRaw.filter((r) => r.fam === k); const vals = new Map(); for (const r of rs) vals.set(r.v, (vals.get(r.v) || 0) + 1); return { k, rs, vals: [...vals.entries()].sort((a, b) => b[1] - a[1]) }; });
+  h("App code: hardcoded values outside token files");
+  if (!args.tokens.length) li("No token file given (--tokens DS.swift, a theme folder...): every value counts.");
+  table([["Hardcoded values (app code)", nativeRaw.length, sev(nativeBlocking, "blocking")], ...fams.map((f) => [`  ${NFAM[f.k]} (${f.vals.length} distinct)`, f.rs.length, f.rs.length ? (NBLOCK.has(f.k) ? "blocking" : "review") : "ok"])]);
+  h("App code: actual scales (value: count)");
+  for (const f of fams.filter((x) => x.rs.length)) li(`${NFAM[f.k]}: ` + f.vals.slice(0, 25).map(([v, n]) => `${v}:${n}`).join(" ") + (f.vals.length > 25 ? " ..." : ""));
+  h("App code: hardcoded values per file"); for (const [f, n] of byFile(nativeRaw)) li(`${f}: ${n}`);
+  h(`App code: examples (first ${Math.min(args.max, nativeRaw.length)})`); for (const r of top(nativeRaw)) li(`${rel(r.file)}:${r.line}  ${NFAM[r.fam]}  ${r.v}`);
+}
+if (webRun) {
 h("Summary");
 table(rows);
 h("Stack-aware checks");
 table(extra);
+}
 
 if (dupTokens.length) { h("Redefined tokens (one source expected)"); for (const t of top(dupTokens)) li(`${t.name} (${t.mode}): ` + t.defs.map((d) => `${rel(d.file)}:${d.line} = ${d.value}`).join(" | ")); }
 if (rawReal.length) {
@@ -704,6 +853,6 @@ if (palette.length) { h("Tailwind palette colors in screens"); for (const p of t
 if (sxRaw.length) { h("sx= / styled() with hardcoded values"); for (const s of top(sxRaw)) li(`${s.at}  ${s.body}`); }
 if (codePx.length) { h("px in code"); for (const p of top(codePx)) li(`${p.at}  ${p.v}`); }
 h("Result");
-li(`${blocking} blocking defect(s).` + (args.strict ? (blocking ? " Exit 1 (--strict)." : " Exit 0.") : " Report only (exit 0); add --strict to fail on blocking defects."));
+li(`${blocking()} blocking defect(s).` + (args.strict ? (blocking() ? " Exit 1 (--strict)." : " Exit 0.") : " Report only (exit 0); add --strict to fail on blocking defects."));
 console.log(out.join("\n"));
-process.exit(args.strict && blocking ? 1 : 0);
+process.exit(args.strict && blocking() ? 1 : 0);

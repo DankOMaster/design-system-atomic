@@ -23,6 +23,7 @@
 - `<style>` blocks of `.vue`, `.svelte`, `.astro` = screen CSS. A class defined in several of them = a copied component, it belongs in the DS.
   - Scoped blocks with the same name but unrelated rules are not copies. DS components written as `.vue` / `.svelte` files count as DS CSS.
 - Tailwind detected (`package.json`): utilities and variants are not reported, only hardcoded values (`w-[13px]`, `bg-[#fff]`, `bg-blue-500`) and classes off a closed scale (`text-lg` once `--text-*: initial`).
+- App code (`.swift`, `.kt`, `.xaml`, `.dart`): raw values per family, classed by the call around them (`.padding(.horizontal, 12)` = spacing, `RoundedCornerShape(12.dp)` = radius). Rules: `apps.md` Audit.
 - `.mdx` and `.md` pages (docs sites, VitePress) are read like components; their ``` blocks and inline `code` are skipped.
 - "Token scales": distinct values per family inside the token files (weights, spacing, shadows…), aim beside each. OVER = too many steps even if every value is a token; fold them (`tokens.md`, closed scales). Aliases and `calc(var(…))` are not counted. Never blocks.
 - "Same value under several token names": info only. Distinct roles may share a value (shadcn `--card` = `--background`); merge names that mean the same thing (`--border`, `--border-strong`).

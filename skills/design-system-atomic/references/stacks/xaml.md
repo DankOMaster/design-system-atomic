@@ -24,7 +24,8 @@ Read `../apps.md` first.
 - `Margin="{StaticResource SpaceMd}"`, `Foreground="{ThemeResource TextMutedBrush}"`, `Style="{StaticResource BodyTextBlockStyle}"`.
 - Allowed raw values: `0`, `*` and `Auto` in grids.
 
-## Raw values to find (until the audit reads XAML)
+## Raw values to find
+- `audit.mjs --tokens Styles --app .` counts them per family (`apps.md` Audit). Quick check without Node:
 ```sh
 grep -rnoE '(Margin|Padding|FontSize|CornerRadius|Spacing|Width|Height)="[0-9][0-9., ]*"|="#[0-9A-Fa-f]{6,8}"' --include='*.xaml' . | grep -v 'Styles/'
 ```

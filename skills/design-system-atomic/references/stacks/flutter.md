@@ -20,7 +20,8 @@ Read `../apps.md` first.
 - `EdgeInsets.all(Space.lg)`, `Theme.of(context).colorScheme.onSurface`, `Theme.of(context).textTheme.bodyLarge`.
 - Allowed raw values: `0`, flex factors, sizes computed from `LayoutBuilder`.
 
-## Raw values to find (until the audit reads Dart)
+## Raw values to find
+- `audit.mjs --tokens lib/theme --app lib` counts them per family (`apps.md` Audit). Quick check without Node:
 ```sh
 grep -rnoE 'Color\(0x[0-9A-Fa-f]+\)|Colors\.[a-z]+[A-Za-z0-9]*|fontSize: *[0-9.]+|EdgeInsets\.[a-zA-Z]+\([^)]*[0-9]|BorderRadius\.circular\([0-9.]+\)|SizedBox\((height|width): *[0-9.]+' lib --include='*.dart' | grep -v 'lib/theme/'
 ```

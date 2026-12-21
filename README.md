@@ -13,7 +13,7 @@ Think of a box of Lego: every screen is built from the pieces in the box. When a
   - The platform's own text styles and controls come first; the system adds what the platform lacks.
   - Starters `starter/DS.swift` and `starter/Theme.kt`, light and dark.
   - Before/after screenshots of app windows: `snap.mjs --images snaps/after --against snaps/before`.
-- **Audit**: `scripts/audit.mjs` lists what escapes the system.
+- **Audit**: `scripts/audit.mjs` lists what escapes the system, on the web and in app code (Swift, Kotlin, XAML, Dart).
   - Hardcoded colors and sizes, tokens defined twice with different values, one-off classes, `style=`.
   - Tailwind arbitrary values like `w-[13px]`, classes copied across screens, DS components restyled by a screen.
   - It reports by default and fails only with `--strict`, so you add it to CI when you're ready.
