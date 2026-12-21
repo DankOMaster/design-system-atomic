@@ -11,6 +11,7 @@ When: the site or app is already built and drifts (3 card styles, 2 grays, 6 bre
 ## 1. Starting point
 - Stack: `detect.md`. Audit: `audit.md` on the whole code (shared CSS reaches every page); save its counts in the project plan (the baseline, they may only go down). No DS yet: `"ds": []` in `ds.config.json`.
 - Serve the site locally and use the URL the server prints (a busy port moves it silently). Add `snaps/` and `harvest/` to `.gitignore`: screenshots weigh tens of MB.
+  - A preview server that refuses to start because another one runs (Astro lock): pick a free port and its own-instance flag (`astro preview --port 4393 --ignore-lock`); never stop a server you did not start.
 - Pages: one per template (home, list, detail, article, form, legal, 404). A 200-page site has 6 to 10 templates; this list is used for every screenshot and the harvest.
   - `<skill folder>` = the folder holding this skill's `SKILL.md`. Write the URLs as separate arguments, never one quoted string (zsh does not split it: the scripts get one URL and stop on HTTP 404).
 - Find what moves on its own (carousel, random order, date, ad): `node <skill folder>/scripts/snap.mjs <urls> --out snaps/try-1`, then the same with `--out snaps/try-2 --against snaps/try-1`. Red areas = moving content: find the element under the red in `*.diff.png` (slider, `data-random…`), add `--hide "<selector>"`, run a fresh pair (`try-3`, then `try-4 --against try-3`) until it says "No change".
@@ -44,6 +45,9 @@ In the project plan file, source of truth for every batch:
 - The old CSS must win until a page is migrated:
   - Plain CSS: put the DS in a cascade layer (`@layer ds { ... }`). Unlayered CSS beats any layer, so pages not migrated yet don't move.
   - Same trap the other way: a DS class or token with the same name as an old one (`.card`, `--shadow-md`) is silently beaten or overwritten by the old CSS. New names only until step 6.
+  - Renaming a class: grep scripts and selectors for the old name first (`querySelector`, `classList`, `:not(.x)`); they break silently.
+  - An old unlayered rule that still beats a migrated piece: delete it in the same batch, or a commented bridge.
+- Borders and lines: a `--hairline` (1px) token, so they are not hardcoded again.
 - Pending changes: every DS token whose approved value differs from today starts at today's value, commented `pending C4: 20px`. The DS first reproduces the site exactly; approved changes come after (step 5).
   - Tailwind or a component library: nothing to do, a page changes only when its markup does.
 - Doc page (`docs.md`); check each piece on it at 390 px before migrating pages.
@@ -52,14 +56,14 @@ In the project plan file, source of truth for every batch:
 ## 5. Migrate in batches
 - Order: shared pieces first (header, footer, buttons, cards: one change fixes every page), then templates by group, last the lock (step 6).
 - One batch = one family of pieces or one group of templates; one batch at a time, shipped and checked before the next.
-- Why two passes: a change of height (padding, line height) shifts everything below it, so a diff against `before` goes red down the whole page and proves nothing.
+- Why two passes: a change of height (padding, line height) shifts everything below it. `snap.mjs` matches shifted rows, so only changed bands are red ("rest same, shifted"); but with many changes in one run, an unapproved one hides among the approved ones.
 - In each batch, pass 1, move without changing:
   - replace classes and values following the lists, tokens still at today's values; remove page styles that became useless;
   - audit: counts go down, never up;
   - `snap.mjs --out snaps/batch-N --against snaps/before` must say "No change". Any red = regression (a lost shadow, a merged letter spacing): fix it, never wave it through;
-  - by hand (screenshots don't see states): hover, keyboard focus, open menus and drawers.
+  - by hand (screenshots don't see states): hover, keyboard focus, open menus and drawers. Not optional: write in the batch commit what was checked.
 - Pass 2, once pages are moved: apply approved changes one line at a time (mostly one token value, `pending` comment removed).
-  - Each run against the previous run, not against `before`: `snap.mjs --out snaps/C4 --against snaps/C3`. Red must sit only where that line acts.
+  - Each run against the previous run, not against `before`: `snap.mjs --out snaps/C4 --against snaps/C3`. Red must sit only where that line acts: read the "changed rows" bands, each must match a place that line touches.
   - Unplanned red = a change nobody approved: undo it, or add it to the list and ask.
 - Shared pieces also change pages outside the current batch: name those pages in the visible-changes list.
 - Temporary bridge (a width kept for pages not migrated yet): comment `bridge: remove at batch N`, listed in the plan.

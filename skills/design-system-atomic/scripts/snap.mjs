@@ -6,7 +6,9 @@
 // Files are named from the URL path (/blog/post -> blog-post-1440.png), so "before" can be the live site
 // and "after" a local server: the same path is compared.
 // --against <folder>: compares with the screenshots there; writes <name>.diff.png (changed pixels in red
-//   over a faded page) and a table: changed share, first changed row, height before -> after.
+//   over a faded page) and a table: changed share, changed rows, height before -> after.
+//   A height change shifts everything below it: rows are matched like lines in a text diff, so only the
+//   changed bands are red and counted; the rest is the same, only shifted.
 //   Exit 1 if any page changed (expected only where the approved changes list says so), 0 if none.
 // --hide: elements that move on their own (carousel, date, ad, random order), hidden before the shot.
 // Needs Playwright: npm i -D playwright && npx playwright install chromium
@@ -100,29 +102,69 @@ try {
       const r = await page.evaluate(async ([a, b]) => {
         const load = async (src) => { const im = new Image(); im.src = src; await im.decode(); const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0); return { w: im.width, h: im.height, d: x.getImageData(0, 0, im.width, im.height).data }; };
         const A = await load(a), B = await load(b);
-        const w = Math.max(A.w, B.w), h = Math.max(A.h, B.h);
-        const c = document.createElement("canvas"); c.width = w; c.height = h;
-        const x = c.getContext("2d"); const o = x.createImageData(w, h); const od = o.data;
-        let changed = 0, firstY = -1;
-        for (let y = 0; y < h; y++) for (let X = 0; X < w; X++) {
-          const i = (y * w + X) * 4, inA = X < A.w && y < A.h, inB = X < B.w && y < B.h;
-          const ia = (y * A.w + X) * 4, ib = (y * B.w + X) * 4;
-          // Tolerance: 1/255 per channel. Same browser, lossless PNG: renders repeat exactly, and #777 -> #7c7c7c must count.
-          const diff = !inA || !inB || Math.abs(A.d[ia] - B.d[ib]) > 1 || Math.abs(A.d[ia + 1] - B.d[ib + 1]) > 1 || Math.abs(A.d[ia + 2] - B.d[ib + 2]) > 1;
-          if (diff) { changed++; if (firstY < 0) firstY = y; od[i] = 230; od[i + 1] = 0; od[i + 2] = 0; od[i + 3] = 255; }
-          else { for (let k = 0; k < 3; k++) od[i + k] = 255 - Math.round((255 - B.d[ib + k]) * 0.25); od[i + 3] = 255; }
+        const w = Math.max(A.w, B.w);
+        // A height change shifts everything below it. Rows are matched like lines in a text diff:
+        // at each difference, look ahead (up to 600 rows each side) for the place where both pages agree again.
+        // Only the rows in between are a change; shifted rows are not counted and not red.
+        // Equality is exact: same browser, lossless PNG, renders repeat exactly (#777 -> #7c7c7c counts).
+        const rowInfo = (I) => { const u = new Uint32Array(I.d.buffer), hs = new Int32Array(I.h), blank = new Uint8Array(I.h);
+          for (let y = 0; y < I.h; y++) { let hv = I.w | 0, flat = 1; const f = u[y * I.w];
+            for (let X = 0; X < I.w; X++) { const v = u[y * I.w + X]; hv = (Math.imul(hv, 31) + v) | 0; if (v !== f) flat = 0; }
+            hs[y] = hv; blank[y] = flat; } return { hs, blank }; };
+        const RA = rowInfo(A), RB = rowInfo(B);
+        const same = (ya, yb) => { if (A.w !== B.w || RA.hs[ya] !== RB.hs[yb]) return false; const o1 = ya * A.w * 4, o2 = yb * B.w * 4; for (let q = 0; q < A.w * 4; q++) if (A.d[o1 + q] !== B.d[o2 + q]) return false; return true; };
+        // Agree again at (p, q): rows equal for at least 8 rows holding 3 non-blank ones (blank runs alone match anywhere).
+        const agree = (p, q) => { let n = 0, nb = 0;
+          while (p + n < A.h && q + n < B.h) { if (!same(p + n, q + n)) return false; if (!RB.blank[q + n]) nb++; n++; if ((n >= 8 && nb >= 3) || n >= 400) return true; }
+          return p + n === A.h && q + n === B.h; };
+        const W = 600, mark = new Uint8Array(B.h), from = new Int32Array(B.h).fill(-1), removed = [];
+        let i = 0, j = 0;
+        while (i < A.h && j < B.h) {
+          if (same(i, j)) { i++; j++; continue; }
+          let fa = -1, fb = -1;
+          for (let d = 1; d <= 2 * W && fa < 0; d++) for (let a = Math.max(0, d - W); a <= Math.min(d, W); a++) { const b = d - a; if (i + a <= A.h && j + b <= B.h && agree(i + a, j + b)) { fa = a; fb = b; break; } }
+          if (fa < 0) { fa = A.h - i; fb = B.h - j; }
+          for (let t = 0; t < fb; t++) { mark[j + t] = 1; from[j + t] = t < fa ? i + t : -1; }
+          if (fb === 0) removed.push(j);
+          i += fa; j += fb;
         }
-        if (changed) x.putImageData(o, 0, 0);
-        return { changed, share: (100 * changed) / (w * h), firstY, hA: A.h, hB: B.h, png: changed ? c.toDataURL("image/png") : null };
+        for (; j < B.h; j++) mark[j] = 1;
+        if (i < A.h) removed.push(B.h);
+        let any = removed.length > 0; for (let y = 0; y < B.h && !any; y++) if (mark[y]) any = true;
+        if (!any) return { changed: 0, share: 0, bands: [], hA: A.h, hB: B.h, png: null };
+        const h = B.h, c = document.createElement("canvas"); c.width = w; c.height = h;
+        const x = c.getContext("2d"); const o = x.createImageData(w, h); const od = o.data;
+        let changed = 0;
+        const differs = (ya, yb, X) => ya < 0 || X >= A.w || X >= B.w || A.d[(ya * A.w + X) * 4] !== B.d[(yb * B.w + X) * 4] || A.d[(ya * A.w + X) * 4 + 1] !== B.d[(yb * B.w + X) * 4 + 1] || A.d[(ya * A.w + X) * 4 + 2] !== B.d[(yb * B.w + X) * 4 + 2];
+        for (let y = 0; y < h; y++) for (let X = 0; X < w; X++) {
+          const i2 = (y * w + X) * 4, ib = (y * B.w + X) * 4;
+          // Content removed: a red line where it was.
+          const cut = removed.some((r) => y >= Math.min(r, h - 3) && y < Math.min(r, h - 3) + 3);
+          // Added rows (nothing to compare with): their content in red, added space in light red.
+          const added = mark[y] && from[y] < 0, ink = added && X < B.w && (B.d[ib] !== B.d[y * B.w * 4] || B.d[ib + 1] !== B.d[y * B.w * 4 + 1] || B.d[ib + 2] !== B.d[y * B.w * 4 + 2]);
+          if (added) changed++;
+          if ((mark[y] && !added && differs(from[y], y, X)) || ink || cut) { if (!added) changed++; od[i2] = 230; od[i2 + 1] = 0; od[i2 + 2] = 0; od[i2 + 3] = 255; }
+          else if (added) { od[i2] = 255; od[i2 + 1] = 205; od[i2 + 2] = 205; od[i2 + 3] = 255; }
+          else { for (let q = 0; q < 3; q++) od[i2 + q] = X < B.w ? 255 - Math.round((255 - B.d[ib + q]) * 0.25) : 255; od[i2 + 3] = 255; }
+        }
+        x.putImageData(o, 0, 0);
+        // Bands of changed rows ("after" coordinates), gaps under 20 rows merged.
+        const bands = []; for (let y = 0; y < h; y++) if (mark[y]) { const L = bands[bands.length - 1]; if (L && y - L[1] <= 20) L[1] = y; else bands.push([y, y]); }
+        for (const r of removed) bands.push([r, -1]);
+        bands.sort((p, q) => p[0] - q[0]);
+        return { changed, share: (100 * changed) / (w * h), bands, hA: A.h, hB: B.h, png: c.toDataURL("image/png") };
       }, [b64(before), b64(s.file)]);
-      if (r.changed) {
+      if (r.bands.length) {
         changedPages++;
         fs.writeFileSync(path.join(out, `${s.name}.diff.png`), Buffer.from(r.png.split(",")[1], "base64"));
       }
       if (s.cut) cut++;
-      rows.push(`| ${s.name}${s.cut ? ` (cut at ${maxHeight}px)` : ""} | ${r.changed ? `${r.share < 0.01 ? "<0.01" : r.share.toFixed(2)}% (${r.changed} px)` : "0"} | ${r.firstY < 0 ? "-" : r.firstY + "px"} | ${r.hA === r.hB ? r.hB : `${r.hA} -> ${r.hB}`} |`);
+      const list = r.bands.map(([p, q]) => (q < 0 ? `removed at ${p}` : p === q ? `${p}` : `${p}-${q}`));
+      const band = list.length ? (list.length > 4 ? list.slice(0, 4).join(", ") + `px +${list.length - 4} more` : list.join(", ") + "px") : "-";
+      const shift = r.hA === r.hB ? r.hB : `${r.hA} -> ${r.hB} (rest same, shifted)`;
+      rows.push(`| ${s.name}${s.cut ? ` (cut at ${maxHeight}px)` : ""} | ${r.bands.length ? `${r.share < 0.01 ? "<0.01" : r.share.toFixed(2)}% (${r.changed} px)` : "0"} | ${band} | ${shift} |`);
     }
-    console.log("| page | changed | first changed row | height |\n|---|---|---|---|\n" + rows.join("\n"));
+    console.log("| page | changed | changed rows (after) | height |\n|---|---|---|---|\n" + rows.join("\n"));
     console.log(changedPages ? `\n${changedPages} of ${shots.length} shots changed: see *.diff.png in ${path.resolve(out)}` : `\nNo change on ${shots.length} shots.`);
     if (cut) console.log(`Warning: ${cut} shots cut at ${maxHeight}px, nothing below was compared. Re-run both with a larger --max-height.`);
     process.exitCode = changedPages ? 1 : 0;
