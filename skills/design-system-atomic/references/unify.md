@@ -2,6 +2,8 @@
 
 Analogy: tidy the garage with the tools already in it. Sort what is there, keep the good ones, give each a place; don't buy a new set.
 
+App (Mac, iOS, Android, Windows): same steps, screens instead of URLs (`apps.md`, Screenshots).
+
 When: the site or app is already built and drifts (3 card styles, 2 grays, 6 breakpoints) and the user wants it consistent: "unify", "clean up the design", "put my site on a DS", "make it consistent".
 
 ## Promise

@@ -11,6 +11,9 @@
 //   changed bands are red and counted; the rest is the same, only shifted.
 //   Exit 1 if any page changed (expected only where the approved changes list says so), 0 if none.
 // --hide: elements that move on their own (carousel, date, ad, random order), hidden before the shot.
+// --images <folder>: app screens instead of URLs (Mac, iOS, Android, Windows). The PNGs already in that
+//   folder are the shots (same file name = same screen); with --against they are compared the same way.
+//   Usage: node snap.mjs --images snaps/after --against snaps/before
 // Needs Playwright: npm i -D playwright && npx playwright install chromium
 import fs from "node:fs";
 import path from "node:path";
@@ -19,20 +22,27 @@ import { execSync } from "node:child_process";
 
 const argv = process.argv.slice(2);
 const urls = [];
-let out = null, against = null, hide = [], widths = [1440, 390], maxHeight = 12000;
+let out = null, against = null, images = null, hide = [], widths = [1440, 390], maxHeight = 12000;
 const usage = () => fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1).join("\n").split(/\n(?!\/\/)/)[0].split("\n").map((l) => l.replace(/^\/\/ ?/, "")).join("\n");
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === "--out") out = argv[++i];
   else if (a === "--against") against = argv[++i];
   else if (a === "--hide") hide.push(argv[++i]);
+  else if (a === "--images") images = argv[++i];
   else if (a === "--widths") widths = String(argv[++i]).split(",").map(Number).filter((w) => w > 0);
   else if (a === "--max-height") maxHeight = +argv[++i] || maxHeight;
   else if (a === "--help" || a === "-h") { console.log(usage()); process.exit(0); }
   else if (/^https?:\/\//.test(a)) urls.push(a);
   else { console.error(`Unknown argument: ${a}`); process.exit(2); }
 }
-if (!urls.length || !out || !widths.length) { console.error("Usage: node snap.mjs <url...> --out <folder> [--against <folder>] [--hide <selector>]"); process.exit(2); }
+if (images) {
+  if (urls.length) { console.error("--images takes no URLs."); process.exit(2); }
+  if (!fs.existsSync(images)) { console.error(`--images folder not found: ${images}`); process.exit(2); }
+  if (out && path.resolve(out) !== path.resolve(images)) { console.error("With --images, the shots and diffs live in that folder: drop --out."); process.exit(2); }
+  out = images;
+}
+if ((!urls.length && !images) || !out || !widths.length) { console.error("Usage: node snap.mjs <url...> --out <folder> [--against <folder>] [--hide <selector>]"); process.exit(2); }
 if (against && !fs.existsSync(against)) { console.error(`--against folder not found: ${against}`); process.exit(2); }
 if (against && path.resolve(against) === path.resolve(out)) { console.error("--out and --against must be different folders (otherwise each shot is compared with itself)."); process.exit(2); }
 fs.mkdirSync(out, { recursive: true });
@@ -60,9 +70,12 @@ const UA_PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWe
 const FREEZE = `*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important;scroll-behavior:auto!important}` +
   (hide.length ? `${hide.join(",")}{visibility:hidden!important}` : "");
 
-const shots = [];
+const shots = images
+  ? fs.readdirSync(images).filter((f) => /\.png$/i.test(f) && !/\.diff\.png$/i.test(f)).sort().map((f) => ({ name: f.replace(/\.png$/i, ""), file: path.join(images, f), cut: false }))
+  : [];
+if (images && !shots.length) { console.error(`No PNG in ${images}.`); process.exit(2); }
 try {
-  for (const w of widths) {
+  if (!images) for (const w of widths) {
     const phone = w < 600;
     const ctx = await browser.newContext({ viewport: { width: w, height: phone ? 844 : 900 }, userAgent: phone ? UA_PHONE : UA, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, reducedMotion: "reduce", bypassCSP: true });
     for (const [i, u] of urls.entries()) {

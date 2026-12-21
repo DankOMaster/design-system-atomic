@@ -1,6 +1,6 @@
 # design-system-atomic
 
-A Claude Code plugin (one skill) that helps Claude build a design system for your web project and keep every screen on it, in the stack you already use.
+A Claude Code plugin (one skill) that helps Claude build a design system for your website or app and keep every screen on it, in the stack you already use.
 
 Think of a box of Lego: every screen is built from the pieces in the box. When a piece is missing, it goes into the box with its instructions. Nobody carves a custom piece in a corner.
 
@@ -9,6 +9,10 @@ Think of a box of Lego: every screen is built from the pieces in the box. When a
 - **Create**: reads your `package.json` and configs, then writes tokens and components in your stack.
   - Tailwind `@theme` + shadcn, plain CSS variables, CSS Modules, or the library you already have (MUI, Chakra…).
   - It never switches your stack. An empty project gets Tailwind + shadcn, after asking.
+- **Apps**: Mac and iOS (SwiftUI, AppKit, UIKit), Android (Jetpack Compose, Views), Windows (WinUI 3, WPF, MAUI), Flutter and React Native.
+  - The platform's own text styles and controls come first; the system adds what the platform lacks.
+  - Starters `starter/DS.swift` and `starter/Theme.kt`, light and dark.
+  - Before/after screenshots of app windows: `snap.mjs --images snaps/after --against snaps/before`.
 - **Audit**: `scripts/audit.mjs` lists what escapes the system.
   - Hardcoded colors and sizes, tokens defined twice with different values, one-off classes, `style=`.
   - Tailwind arbitrary values like `w-[13px]`, classes copied across screens, DS components restyled by a screen.
