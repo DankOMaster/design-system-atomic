@@ -1,6 +1,6 @@
 ---
 name: design-system-atomic
-description: Create, audit, extend or hand off the design system of a website or an app (Mac, iOS, Android, Windows, Flutter, React Native) so 100% of screens use it, in the project's own stack; or unify an existing site or app onto one without visual drift. Triggers: "design system", "DS", "unify my site", "make it consistent", "clean up the design", "tokens", "audit the DS", "add to the DS", "exception", "hand off to devs", "DESIGN.md", "hardcoded colors", "theme", "dark mode", inconsistent spacing or font sizes, "design system for my app", SwiftUI / Compose / XAML theme, "a DS inspired by <site>", "same feel as <site>", DS from a logo.
+description: Create, audit, extend or hand off the design system of a website or app (web, SwiftUI, Compose, XAML, Flutter, React Native), or unify an existing one onto it without visual drift. Triggers: "design system", "DS", "unify my site", "make it consistent", "audit the DS", "exception", "hand off to devs", "DESIGN.md", "hardcoded colors", "theme", "dark mode", "same feel as <site>", DS from a logo.
 ---
 
 # Design system: everything built with it, nothing on the side
