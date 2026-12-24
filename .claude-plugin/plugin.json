@@ -1,9 +1,12 @@
 {
   "name": "design-system-atomic",
-  "version": "1.3.3",
-  "description": "Build and keep a clean design system for a website or an app (SwiftUI, Compose, XAML, Flutter, React Native) in your own stack: golden rules, token and component guides, a starter, recipes, governance, handoff, an audit script that flags hardcoded values and duplicate tokens, a way to take the measurements of a site you like, and a method to unify an existing site with before/after screenshots.",
+  "displayName": "Design System Atomic",
+  "version": "1.3.4",
+  "description": "Create, audit or unify the design system of your website or app, in the stack you already use: Tailwind and shadcn, plain CSS, SwiftUI, Compose, Flutter or React Native. Finds hardcoded colors and duplicate tokens, and writes a DESIGN.md.",
   "license": "MIT",
-  "keywords": ["design-system", "tokens", "tailwind", "shadcn", "swiftui", "jetpack-compose", "audit"],
+  "homepage": "https://apps.adam2d.com/en/skills/design-system-atomic/",
+  "repository": "https://github.com/adam-atomic-git/design-system-atomic",
+  "keywords": ["design-system", "design-tokens", "design-md", "tailwindcss", "shadcn-ui", "swiftui", "flutter", "react-native", "frontend"],
   "author": {
     "name": "adam-atomic-git",
     "url": "https://github.com/adam-atomic-git"

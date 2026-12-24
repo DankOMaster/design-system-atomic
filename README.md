@@ -84,6 +84,23 @@ node skills/design-system-atomic/scripts/audit.mjs --help
 - It reads `.css`, `.scss`, `.tsx`, `.jsx`, `.vue`, `.svelte`, `.astro`, `.html` and `.md`.
 - With `--built`, it audits a deployed site from its saved pages, without the source.
 
+## What runs on your computer
+
+No account, no key, no tracking. The plugin has no server and no hooks: Claude runs its scripts during a task, or you run them yourself.
+
+| Script | Opens | Writes |
+|---|---|---|
+| `audit.mjs` | Files in your project, no network | Nothing, it prints a report |
+| `extract.mjs` | The addresses you give | Measurements and screenshots |
+| `snap.mjs` | The addresses you give, or a folder of images | Screenshots and their differences |
+| `fetch-pages.mjs` | The addresses you give, other pages of the same site (4 pages in total by default) and their CSS files | A copy of those pages and CSS files |
+
+- Results stay in a folder on your computer. The scripts don't upload them anywhere.
+- Pages open in a headless browser (Playwright's Chromium, or your installed Chrome or Edge) with a fresh profile, so without your logins. As in any browser, a page also loads its own images, fonts and scripts. The site sees a regular Chrome or iPhone browser.
+- Without Playwright, `fetch-pages.mjs` downloads the raw HTML and CSS instead.
+- Those three scripts run `npm root -g` to find Playwright if you installed it globally.
+- Depending on the task, Claude may also run `npm` or `npx` commands that download packages: Playwright, shadcn, or Google's `@google/design.md` to check your `DESIGN.md`.
+
 ## Requirements
 
 - Node 18 or newer. `audit.mjs` has no dependencies and only reads.
