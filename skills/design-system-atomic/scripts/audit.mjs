@@ -205,7 +205,7 @@ if (args.built) {
 const stripVars = (v) => { let s = v, p; do { p = s; s = s.replace(/var\(--[\w-]+(,[^()]*)?\)/g, "T"); } while (s !== p); return s; };
 function rawKinds(prop, value) {
   const v = stripVars(value), out = [];
-  for (const m of v.matchAll(/(?<![\w.-])(\d*\.?\d+)px\b/g)) if (+m[1] !== 0) out.push(m[0]);
+  for (const m of v.matchAll(/(?<![\w.-])(-?\d*\.?\d+)px\b/g)) if (+m[1] !== 0) out.push(m[0]);
   for (const m of v.matchAll(/#[0-9a-fA-F]{3,8}\b/g)) out.push(m[0]);
   for (const m of v.matchAll(/\b(oklch|rgba?|hsla?|lab|lch)\(\s*(?!from)[\d.]/g)) out.push(m[1] + "()");
   if (/^font-weight$/.test(prop) && /^\d+$/.test(v)) out.push("weight " + v);
