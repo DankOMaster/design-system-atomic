@@ -43,7 +43,8 @@ const args = { tokens: [], ds: [], app: [], ignore: [], themes: [], md: false, m
     else if (a === "--tailwind") { args.tailwind = true; k = null; }
     else if (a === "--no-tailwind") { args.tailwind = false; k = null; }
     else if (a === "--max" || a === "--icons" || a === "--config") k = a.slice(2);
-    else if (a.startsWith("--")) k = a.slice(2);
+    else if (["--tokens", "--ds", "--app", "--ignore", "--themes"].includes(a)) k = a.slice(2);
+    else if (a.startsWith("--")) { console.error(`Unknown option: ${a}. See --help.`); process.exit(2); }
     else if (k === "max") { args.max = +a; k = null; }
     else if (k === "icons") { args.icons = a.split(",").map(Number); k = null; }
     else if (k === "config") { args.config = path.resolve(a); k = null; }
