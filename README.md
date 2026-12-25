@@ -4,6 +4,10 @@ A Claude Code plugin (one skill) that helps Claude build a design system for you
 
 Think of a box of Lego: every screen is built from the pieces in the box. When a piece is missing, it goes into the box with its instructions. Nobody carves a custom piece in a corner.
 
+![An orders page before and after: mixed cards and buttons with 112 hardcoded values, then one card and one button style with 0.](.github/before-after.png)
+
+*A demo page made for this README. The counts come from `scripts/audit.mjs`.*
+
 ## What it does
 
 - **Create**: reads your `package.json` and configs, then writes tokens and components in your stack.
