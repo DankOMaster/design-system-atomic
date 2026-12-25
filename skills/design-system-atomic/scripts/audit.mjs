@@ -207,7 +207,8 @@ function rawKinds(prop, value) {
   const v = stripVars(value), out = [];
   for (const m of v.matchAll(/(?<![\w.-])(-?\d*\.?\d+)px\b/g)) if (+m[1] !== 0) out.push(m[0]);
   for (const m of v.matchAll(/#[0-9a-fA-F]{3,8}\b/g)) out.push(m[0]);
-  for (const m of v.matchAll(/\b(oklch|rgba?|hsla?|lab|lch)\(\s*(?!from)[\d.]/g)) out.push(m[1] + "()");
+  for (const m of v.matchAll(/\b(oklch|oklab|rgba?|hsla?|hwb|lab|lch)\(\s*(?!from)[\d.]/g)) out.push(m[1] + "()");
+  for (const m of v.matchAll(/(?<![\w-])color\(\s*(?!from\b)[a-z]/g)) out.push("color()");
   if (/^font-weight$/.test(prop) && /^\d+$/.test(v)) out.push("weight " + v);
   if (/^(line-height)$/.test(prop) && /^\d*\.?\d+$/.test(v)) out.push("line-height " + v);
   if (/^(letter-spacing)$/.test(prop) && /em\b/.test(v)) out.push("letter-spacing " + v);
@@ -281,7 +282,7 @@ for (const [name, defs] of tokenDefs) {
 
 // --- Token scales: a site can be "all tokens" and still drift (5 weights, 16 spacing steps, 7 shadows).
 // Counted on base-mode root tokens (token files if given); aliases (value = var(--x)) add no value.
-const COLOR_V = /^(#[0-9a-f]{3,8}\b|(oklch|rgba?|hsla?|lab|lch|color-mix)\()/i;
+const COLOR_V = /^(#[0-9a-f]{3,8}\b|(oklch|oklab|rgba?|hsla?|hwb|lab|lch|color|color-mix)\()/i;
 const SCALES = [ // [family, test(name, value), aim]
   ["colors", (n, v) => COLOR_V.test(v), null],
   ["shadows", (n, v) => /shadow/i.test(n) && /\d/.test(v), 4],
@@ -387,7 +388,7 @@ const dsOverridden = [...styledBy.entries()].map(([c, files]) => ({ c, files }))
 const TW_ROOTS = "scrollbar|tab|no-underline|@container|p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|space|gap|w|h|size|min|max|inset|top|right|bottom|left|start|end|z|order|col|row|grid|auto|flex|basis|grow|shrink|items|justify|self|content|place|text|font|leading|tracking|line|whitespace|break|wrap|hyphens|indent|align|list|decoration|underline|overline|bg|from|via|to|border|rounded|divide|outline|ring|shadow|drop|opacity|mix|blur|brightness|contrast|grayscale|hue|invert|saturate|sepia|backdrop|transition|duration|ease|delay|animate|scale|rotate|translate|skew|origin|perspective|transform|cursor|caret|accent|pointer|select|resize|scroll|snap|touch|will|appearance|fill|stroke|object|overflow|overscroll|aspect|columns|box|float|clear|isolation|isolate|visible|invisible|collapse|table|caption|field|forced|mask|sr|not|truncate|container|hidden|block|inline|contents|flow|absolute|relative|fixed|sticky|static|italic|uppercase|lowercase|capitalize|normal|antialiased|subpixel|tabular|lining|proportional|slashed|diagonal|ordinal|stacked|oldstyle|group|peer|dark|backface|scheme|bg-linear|bg-radial|bg-conic|inset-ring|inset-shadow|text-shadow|outline-hidden|wrap-break-word";
 const TW_KNOWN = new RegExp(`^(${TW_ROOTS})(-|$)`);
 const TW_PALETTE = /^(bg|text|border(-[trblxyse])?|ring|ring-offset|outline|fill|stroke|from|via|to|decoration|divide|shadow|inset-shadow|drop-shadow|accent|caret|placeholder)-((slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|mauve|olive|mist|taupe)-\d{2,3}|black|white)(\/[\w.[\]]+)?$/;
-const RAW_IN_VALUE = /(?<![\w-])-?\d*\.?\d+(px|rem|em|vh|vw|vmin|vmax|dvh|svh|ch|deg|ms|s)\b|\d%|#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab|lab|lch)\(|^-?\d*\.?\d+$/;
+const RAW_IN_VALUE = /(?<![\w-])-?\d*\.?\d+(px|rem|em|vh|vw|vmin|vmax|dvh|svh|ch|deg|ms|s)\b|\d%|#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\(|^-?\d*\.?\d+$/;
 function splitVariants(c) {
   const parts = []; let d = 0, cur = "";
   for (const ch of c) {
@@ -500,7 +501,7 @@ function styleBlocks(t) {
 }
 // Raw value inside a style object (theme values like p: 2, color: "primary.main", theme.spacing(1) are fine).
 // 0px is not a value; 1px on a border/outline is a hairline (tolerated, like in CSS).
-const styleRaw = (l) => { let x = l.replace(/^\s*\/\/.*$/, "").replace(/\$\{[^}]*\}/g, "T").replace(/(?<![\d.])0px\b/g, "0"); if (/border|outline|divider/i.test(x)) x = x.replace(/(?<![\d.])1px\b/g, "H"); return /["'`]#[0-9a-fA-F]{3,8}["'`\s]|\b(rgba?|hsla?|oklch)\(\s*[\d.]|["'`\s(]-?\d*\.?\d+px\b|\b(fontSize|fontWeight|zIndex|letterSpacing)\s*:\s*-?\d/.test(x); };
+const styleRaw = (l) => { let x = l.replace(/^\s*\/\/.*$/, "").replace(/\$\{[^}]*\}/g, "T").replace(/(?<![\d.])0px\b/g, "0"); if (/border|outline|divider/i.test(x)) x = x.replace(/(?<![\d.])1px\b/g, "H"); return /["'`]#[0-9a-fA-F]{3,8}["'`\s]|\b(rgba?|hsla?|hwb|oklch|oklab)\(\s*[\d.]|["'`\s(]-?\d*\.?\d+px\b|\b(fontSize|fontWeight|zIndex|letterSpacing)\s*:\s*-?\d/.test(x); };
 // style= that changes the look. Not visual: custom properties, color:transparent and data: placeholders (image components),
 // padding-top/bottom in % (aspect-ratio box), enable-background (old SVG attribute).
 const visualStyle = (b) => /(font|color|background|margin|padding|gap|border|radius|shadow)/i.test(b
@@ -554,7 +555,7 @@ for (const file of appCode) {
       inlineStyles.push({ at, bad, body: body.trim().slice(0, 90) });
     }
     if (isComp) {
-      for (const m of l.matchAll(/(?<!\b(?:href|to|id|hash|path|link|url|anchor)\s*[=:]\s*\{?\s*)["'`](#[0-9a-fA-F]{3,8}|(?:oklch|rgba?|hsla?)\([^)]*\))["'`]/gi)) if (!/\$\{|var\(/.test(m[1]) && /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$|\(/i.test(m[1])) codeColors.push({ at, v: m[1] });
+      for (const m of l.matchAll(/(?<!\b(?:href|to|id|hash|path|link|url|anchor)\s*[=:]\s*\{?\s*)["'`](#[0-9a-fA-F]{3,8}|(?:oklch|oklab|rgba?|hsla?|hwb)\([^)]*\))["'`]/gi)) if (!/\$\{|var\(/.test(m[1]) && /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$|\(/i.test(m[1])) codeColors.push({ at, v: m[1] });
       for (const m of l.matchAll(/["'`](-?\d*\.?\d+px)["'`]/g)) if (!/^-?0?\.?0+px$/.test(m[1])) codePx.push({ at, v: m[1] });
     }
   });
