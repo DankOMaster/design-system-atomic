@@ -22,6 +22,14 @@ node skills/design-system-atomic/scripts/audit.mjs --help
 
 To try your copy of the skill in Claude Code, start it with `claude --plugin-dir .` from this folder.
 
+## Run the tests
+
+From the root of the repo (Node 18 or newer):
+
+```
+node --test tests/audit.test.mjs
+```
+
 ## Where things are
 
 | Folder in `skills/design-system-atomic/` | What it holds |
