@@ -8,7 +8,7 @@
 //   No config and no paths: guessed from shadcn's components.json when present.
 // --tokens : files where raw values are allowed (token definitions, Tailwind @theme). App code: a theme folder works too.
 // --ds     : DS files or folders (component CSS, shadcn components/ui). Not audited as screens.
-// --app    : screens (files or folders). Reads .css, .scss, .tsx, .jsx, .ts, .js, .md, .mdx, .vue, .svelte, .astro, .html,
+// --app    : screens (files or folders). Reads .css, .pcss, .scss, .tsx, .jsx, .ts, .js, .md, .mdx, .vue, .svelte, .astro, .html,
 //            and app code: .swift, .kt, .xaml, .dart (hardcoded values per family: text sizes, radii, spacing, colors,
 //            opacities, shadows; dimensions and line widths for review). App: --tokens DS.swift --app Sources.
 // --themes : alternate theme files (same token names on purpose: brand variants). Not duplicates;
@@ -123,7 +123,7 @@ const tokenSet = new Set(args.tokens);
 const dsFiles = [...new Set(args.ds.flatMap((d) => walk(d)))];
 const dsSet = new Set(dsFiles);
 const unesc = (c) => c.replace(/\\(.)/g, "$1"); // .md\:pb-2 -> md:pb-2
-const STYLE = /\.(css|scss)$/;
+const STYLE = /\.(css|pcss|scss)$/;
 const dsCss = dsFiles.filter((f) => STYLE.test(f));
 const appFiles = [...new Set(args.app.flatMap((d) => walk(d)))].filter((f) => !dsSet.has(f));
 const appCss = appFiles.filter((f) => STYLE.test(f) && !tokenSet.has(f));
