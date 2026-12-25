@@ -1,0 +1,17 @@
+name: Idea
+description: A stack to support, a rule to add, something to make easier.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: The situation you ran into, with your stack.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+    validations:
+      required: false
